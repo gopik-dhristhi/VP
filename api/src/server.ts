@@ -81,7 +81,7 @@ app.get('/api/me', async (request, reply) => {
           id: request.principal.dealerId,
         },
       },
-      select: { name: true },
+      select: { name: true, code: true },
     })
     : null
   return {
@@ -89,6 +89,7 @@ app.get('/api/me', async (request, reply) => {
     tenantId: request.principal.tenantId,
     dealerId: request.principal.dealerId ?? null,
     dealerName: dealer?.name ?? null,
+    dealerCode: dealer?.code ?? null,
   }
 })
 

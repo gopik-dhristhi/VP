@@ -5,15 +5,18 @@
 .brand-mark { width:48px; height:48px; display:grid; place-items:center; border-radius:15px; background:#e9efff; color:var(--blue); font-family:Manrope,sans-serif; font-weight:800; letter-spacing:-1px; }
 .brand-mark.small { width:34px; height:34px; border-radius:11px; font-size:12px; }
 .account-menu { position:relative; }
-.account-menu-trigger { display:flex; align-items:center; gap:8px; padding:10px 13px; border-radius:9px; color:#445065; background:#f4f6fa; cursor:pointer; list-style:none; }
+.account-menu-trigger { display:flex; align-items:center; gap:8px; padding:7px 10px; border-radius:9px; color:#445065; background:#f4f6fa; cursor:pointer; list-style:none; }
 .account-menu-trigger::-webkit-details-marker { display:none; }
-.account-menu-icon { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.account-menu-avatar { width:34px; height:34px; display:grid; place-items:center; border-radius:11px; background:#e9efff; color:var(--blue); font-family:Manrope,sans-serif; font-size:13px; font-weight:800; }
 .account-menu-chevron { color:#71809a; font-size:16px; }
 .account-menu-panel { position:absolute; z-index:5; top:calc(100% + 8px); right:0; width:min(280px,calc(100vw - 32px)); padding:8px; border:1px solid var(--line); border-radius:12px; background:var(--surface); box-shadow:0 12px 32px #243a5d1a; }
 .account-menu-row { display:grid; gap:4px; padding:10px; }
 .account-menu-row + .account-menu-row { border-top:1px solid var(--line); }
 .account-menu-row span { color:var(--muted); font-size:10px; }
 .account-menu-row strong { overflow-wrap:anywhere; color:var(--ink); font-size:12px; }
+.account-menu-options { display:grid; gap:2px; margin-top:4px; padding-top:5px; border-top:1px solid var(--line); }
+.account-menu-option { width:100%; padding:10px; border:0; border-radius:8px; background:transparent; color:#58657a; font-size:11px; font-weight:600; text-align:left; }
+.account-menu-option:disabled { cursor:not-allowed; opacity:.65; }
 .account-menu-signout { width:100%; margin-top:5px; text-align:left; }
 .account-menu[open] .account-menu-chevron { transform:rotate(180deg); }
 .role-pill,.status-pill { padding:6px 10px; border-radius:100px; color:#3157b7; background:#edf2ff; font-size:11px; font-weight:700; letter-spacing:.2px; }

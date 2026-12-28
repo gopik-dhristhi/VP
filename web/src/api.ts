@@ -3,6 +3,7 @@ export interface Principal {
   tenantId: string
   dealerId: string | null
   dealerName: string | null
+  dealerCode: string | null
 }
 
 export interface Product {
