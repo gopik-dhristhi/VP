@@ -1,0 +1,83 @@
+# Multi-Tenant Dealer Product Catalog
+
+A browser-based catalog MVP for manufacturers and their dealers.
+
+## Version 1 behavior
+
+- Each manufacturer is a tenant with a single authorized manufacturer account.
+- A manufacturer creates dealer records, products, and dealer-product assignments.
+- Product price is shared across dealers; only assigned products are returned to a dealer.
+- Dealer accounts are provisioned in Keycloak by the operator after the manufacturer creates the dealer record.
+- Keycloak authenticates users; the API verifies access tokens and enforces roles, tenant ownership, and dealer assignments.
+- The dealer portal is online-only and view-only. Orders, quotations, mobile/offline access, variants, and configurable attributes are not implemented yet.
+
+## Stack
+
+- React + TypeScript + Vite browser application
+- TypeScript + Fastify API
+- PostgreSQL + Prisma
+- Keycloak OIDC authentication
+
+## Local development
+
+Requirements: Node.js 22+, npm, and Docker.
+
+1. Copy `.env.example` to `api/.env` and `web/.env.example` to `web/.env.local`.
+2. Start local PostgreSQL and Keycloak:
+
+   ```sh
+   docker compose up -d
+   ```
+
+3. Install dependencies, generate Prisma Client, and create the local schema:
+
+   ```sh
+   npm install
+   npm run db:generate
+   npm run db:push
+   ```
+
+4. Open Keycloak at <http://localhost:8080>, sign in with the local-only bootstrap credentials `admin` / `local-dev-only`, and open the `dealer-catalog` realm.
+5. Create one manufacturer user. Set its `tenant_id` user attribute to the value in `.env` (`BOOTSTRAP_TENANT_ID`), and assign the `manufacturer` realm role. Set a password through Keycloak; do not use the local bootstrap credentials outside development.
+6. Copy that Keycloak user's ID (the `sub` claim) into `BOOTSTRAP_MANUFACTURER_SUB` in `.env`, then create the tenant:
+
+   ```sh
+   npm run db:bootstrap-tenant
+   ```
+
+7. Start the API and web app:
+
+   ```sh
+   npm run dev
+   ```
+
+   Open <http://localhost:5173> and sign in through Keycloak.
+
+The imported realm defines the browser OIDC client, API audience, `manufacturer` and `dealer` roles, and access-token mappers for `sub`, `tenant_id`, `dealer_id`, and `realm_access.roles`. Its user profile registers `tenant_id` and `dealer_id` as admin-managed attributes so Keycloak saves them on users.
+
+Keycloak imports a realm JSON only when creating the realm; editing the file does not update an existing realm. For an existing realm, ensure **Client scopes → tenant-context → Mappers** includes a **User Realm Role** mapper with token claim `realm_access.roles` and **Add to access token** enabled, plus a **Subject (sub)** mapper with **Add to access token** enabled. Under **Realm settings → User profile**, register `tenant_id` and `dealer_id` as attributes editable by admins; otherwise Keycloak may discard those custom attributes when users are created or updated.
+
+### Provision a dealer login
+
+1. In the manufacturer portal, create the dealer record and copy its record ID.
+2. In the Keycloak `dealer-catalog` realm, create the dealer's user, set its `tenant_id` to the manufacturer's tenant ID, and set `dealer_id` to the copied dealer record ID.
+3. Assign the `dealer` realm role and set the dealer user's password.
+4. Assign products to the dealer in the portal.
+
+Dealer IDs are authorization context, not secrets. The API still checks that the dealer is active, belongs to the token's tenant, and has assignments for the products it requests.
+
+## API outline
+
+- `GET /health` — process health
+- `GET /api/me` — authenticated role and tenant context
+- `GET /api/catalog` — only the authenticated dealer's assigned active products
+- `GET /api/admin/products`, `POST /api/admin/products`
+- `GET /api/admin/dealers`, `POST /api/admin/dealers`
+- `GET /api/admin/assignments`, `POST /api/admin/assignments`
+- `DELETE /api/admin/assignments/:dealerId/:productId`
+
+Manufacturer product, dealer, and assignment changes are recorded in the tenant-scoped audit table.
+
+## Before production
+
+Replace local bootstrap credentials, configure HTTPS and production redirect origins, use managed secrets and database hosting, establish backups and restore testing, and complete security and load testing. The initial local Docker setup and the current workflow are development scaffolding, not production deployment configuration.

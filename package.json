@@ -1,0 +1,18 @@
+{
+  "name": "dealer-product-catalog",
+  "private": true,
+  "workspaces": [
+    "api",
+    "web"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c blue,green \"npm run dev -w api\" \"npm run dev -w web\"",
+    "build": "npm run build -w api && npm run build -w web",
+    "db:generate": "npm run db:generate -w api",
+    "db:push": "npm run db:push -w api",
+    "db:bootstrap-tenant": "npm run db:bootstrap-tenant -w api"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}
