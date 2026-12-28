@@ -135,11 +135,34 @@ function App() {
           <span className="brand-mark small">DC</span>
           <span>Dealer Catalog</span>
         </a>
-        <div className="topbar-user">
-          <span className="role-pill">{principal.role === 'manufacturer' ? 'Manufacturer' : 'Dealer'}</span>
-          <span className="user-name">{displayName}</span>
-          <button className="button quiet" onClick={() => void authManager.signoutRedirect()}>Sign out</button>
-        </div>
+        <details className="account-menu">
+          <summary className="account-menu-trigger" aria-label="Open account menu">
+            <svg className="account-menu-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 21a8 8 0 0 0-16 0" />
+              <circle cx="12" cy="8" r="4" />
+            </svg>
+            <span className="account-menu-chevron" aria-hidden="true">⌄</span>
+          </summary>
+          <div className="account-menu-panel">
+            <div className="account-menu-row">
+              <span>Role</span>
+              <strong>{principal.role === 'manufacturer' ? 'Manufacturer' : 'Dealer'}</strong>
+            </div>
+            {principal.role === 'dealer' && (
+              <div className="account-menu-row">
+                <span>Dealer</span>
+                <strong>{principal.dealerName ?? 'Dealer name unavailable'}</strong>
+              </div>
+            )}
+            <div className="account-menu-row">
+              <span>Account</span>
+              <strong>{displayName}</strong>
+            </div>
+            <button className="button quiet account-menu-signout" onClick={() => void authManager.signoutRedirect()}>
+              Sign out
+            </button>
+          </div>
+        </details>
       </header>
 
       <main className="workspace">
