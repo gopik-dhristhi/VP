@@ -21,9 +21,20 @@ function discountLabel(product: Product) {
   return 'No discount'
 }
 
+const numericDraftFields = new Set<keyof ProductDraft>(['minOrderQty', 'gstPercent', 'price', 'discountValue'])
+
+function sameDraftNumber(left: string, right: string) {
+  const leftNumber = Number(left)
+  const rightNumber = Number(right)
+  return Number.isFinite(leftNumber) && Number.isFinite(rightNumber) && leftNumber === rightNumber
+}
+
 function productDraftChanged(draft: ProductDraft, product: Product) {
   const original = productToDraft(product)
-  return (Object.keys(original) as (keyof ProductDraft)[]).some((field) => draft[field] !== original[field])
+  return (Object.keys(original) as (keyof ProductDraft)[]).some((field) => {
+    if (numericDraftFields.has(field)) return !sameDraftNumber(draft[field], original[field])
+    return draft[field] !== original[field]
+  })
 }
 
 const moneyAmount = /^\d{1,10}(\.\d{1,2})?$/
