@@ -50,6 +50,11 @@ const assignmentInput = z.object({
   productId: z.string().min(1),
 })
 
+const assignmentSetInput = z.object({
+  dealerId: z.string().min(1),
+  productIds: z.array(z.string().min(1)).max(500),
+})
+
 function tenantId(request: FastifyRequest) {
   if (!request.principal) throw new Error('Missing authenticated principal')
   return request.principal.tenantId
@@ -682,6 +687,79 @@ app.post('/api/admin/assignments', { preHandler: manufacturerOnly }, async (requ
       })
     }
   })
+  return reply.code(204).send()
+})
+
+app.put('/api/admin/assignments', { preHandler: manufacturerOnly }, async (request, reply) => {
+  const parsed = assignmentSetInput.safeParse(request.body)
+  if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? 'Invalid assignment' })
+  const tenant = tenantId(request)
+  const productIds = [...new Set(parsed.data.productIds)]
+
+  const dealer = await prisma.dealer.findFirst({
+    where: { id: parsed.data.dealerId, tenantId: tenant, active: true },
+  })
+  if (!dealer) return reply.code(404).send({ error: 'Active dealer was not found in your tenant' })
+
+  const [products, currentAssignments] = await Promise.all([
+    productIds.length === 0
+      ? Promise.resolve([])
+      : prisma.product.findMany({
+          where: { tenantId: tenant, id: { in: productIds } },
+          select: { id: true, active: true },
+        }),
+    prisma.productAssignment.findMany({
+      where: { tenantId: tenant, dealerId: dealer.id },
+      select: { productId: true },
+    }),
+  ])
+
+  if (products.length !== productIds.length) {
+    return reply.code(404).send({ error: 'One or more products were not found in your tenant' })
+  }
+
+  const currentlyAssigned = new Set(currentAssignments.map((assignment) => assignment.productId))
+  const inactiveNew = products.find((product) => !product.active && !currentlyAssigned.has(product.id))
+  if (inactiveNew) {
+    return reply.code(400).send({ error: 'Archived products can only stay assigned if they were already assigned' })
+  }
+
+  const nextAssigned = new Set(productIds)
+  const toAssign = productIds.filter((productId) => !currentlyAssigned.has(productId))
+  const toUnassign = [...currentlyAssigned].filter((productId) => !nextAssigned.has(productId))
+
+  await prisma.$transaction(async (tx) => {
+    if (toUnassign.length > 0) {
+      await tx.productAssignment.deleteMany({
+        where: { tenantId: tenant, dealerId: dealer.id, productId: { in: toUnassign } },
+      })
+      await tx.auditEvent.createMany({
+        data: toUnassign.map((productId) => ({
+          tenantId: tenant,
+          actorSub: actorSub(request),
+          action: 'product.unassigned',
+          entityType: 'product_assignment',
+          entityId: `${dealer.id}:${productId}`,
+        })),
+      })
+    }
+    if (toAssign.length > 0) {
+      await tx.productAssignment.createMany({
+        data: toAssign.map((productId) => ({ tenantId: tenant, dealerId: dealer.id, productId })),
+        skipDuplicates: true,
+      })
+      await tx.auditEvent.createMany({
+        data: toAssign.map((productId) => ({
+          tenantId: tenant,
+          actorSub: actorSub(request),
+          action: 'product.assigned',
+          entityType: 'product_assignment',
+          entityId: `${dealer.id}:${productId}`,
+        })),
+      })
+    }
+  })
+
   return reply.code(204).send()
 })
 

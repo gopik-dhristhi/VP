@@ -358,11 +358,59 @@ function ManufacturerWorkspace({
   onOpenProduct: (productId: string) => void
 }) {
   const [section, setSection] = useState<'products' | 'dealers' | 'assignments'>('products')
+  const [assignmentDealerId, setAssignmentDealerId] = useState('')
+  const [draftProductIds, setDraftProductIds] = useState<string[] | null>(null)
+  const [productMenuOpen, setProductMenuOpen] = useState(false)
+  const [productSearch, setProductSearch] = useState('')
+  const productMenuRef = useRef<HTMLDivElement>(null)
   const activeProducts = useMemo(() => data.products.filter((product) => product.active), [data.products])
   const visibleDealers = useMemo(
     () => data.dealers.filter((dealer) => `${dealer.name} ${dealer.code}`.toLowerCase().includes(query.toLowerCase())),
     [data.dealers, query],
   )
+  const selectedDealerId = data.dealers.some((dealer) => dealer.id === assignmentDealerId)
+    ? assignmentDealerId
+    : (data.dealers[0]?.id ?? '')
+  const assignedProductIds = useMemo(
+    () => data.assignments.filter((assignment) => assignment.dealerId === selectedDealerId).map((assignment) => assignment.productId),
+    [data.assignments, selectedDealerId],
+  )
+  const selectedProductIds = draftProductIds ?? assignedProductIds
+  const assignmentProducts = useMemo(() => {
+    const assigned = new Set(assignedProductIds)
+    const normalized = productSearch.trim().toLowerCase()
+    return data.products.filter((product) => {
+      if (!product.active && !assigned.has(product.id)) return false
+      if (!normalized) return true
+      return `${product.name} ${product.sku} ${product.category}`.toLowerCase().includes(normalized)
+    })
+  }, [assignedProductIds, data.products, productSearch])
+  const visibleAssignmentIds = useMemo(() => assignmentProducts.map((product) => product.id), [assignmentProducts])
+  const selectedProductIdSet = useMemo(() => new Set(selectedProductIds), [selectedProductIds])
+  const assignmentsDirty = useMemo(() => {
+    if (selectedProductIds.length !== assignedProductIds.length) return true
+    const assigned = new Set(assignedProductIds)
+    return selectedProductIds.some((productId) => !assigned.has(productId))
+  }, [assignedProductIds, selectedProductIds])
+  const selectedDealer = data.dealers.find((dealer) => dealer.id === selectedDealerId) ?? null
+  const assignedDealerProducts = useMemo(() => {
+    const assigned = new Set(assignedProductIds)
+    const normalized = query.trim().toLowerCase()
+    return data.products.filter((product) => {
+      if (!assigned.has(product.id)) return false
+      if (!normalized) return true
+      return `${product.name} ${product.sku} ${product.category}`.toLowerCase().includes(normalized)
+    })
+  }, [assignedProductIds, data.products, query])
+
+  useEffect(() => {
+    if (!productMenuOpen) return
+    const closeMenu = (event: MouseEvent) => {
+      if (!productMenuRef.current?.contains(event.target as Node)) setProductMenuOpen(false)
+    }
+    document.addEventListener('mousedown', closeMenu)
+    return () => document.removeEventListener('mousedown', closeMenu)
+  }, [productMenuOpen])
 
   const createDealer = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -378,24 +426,25 @@ function ManufacturerWorkspace({
     })
   }
 
-  const assignProduct = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const form = event.currentTarget
-    const formData = new FormData(form)
-    await runAction(async () => {
-      await api('/api/admin/assignments', token, {
-        method: 'POST',
-        body: JSON.stringify({ dealerId: formData.get('dealerId'), productId: formData.get('productId') }),
-      })
-      await refresh()
+  const toggleProduct = (productId: string) => {
+    setDraftProductIds((current) => {
+      const selected = current ?? assignedProductIds
+      return selected.includes(productId) ? selected.filter((id) => id !== productId) : [...selected, productId]
     })
   }
 
-  const removeAssignment = (dealerId: string, productId: string) => {
-    void runAction(async () => {
-      await api(`/api/admin/assignments/${encodeURIComponent(dealerId)}/${encodeURIComponent(productId)}`, token, {
-        method: 'DELETE',
+  const selectVisibleProducts = () => {
+    setDraftProductIds((current) => [...new Set([...(current ?? assignedProductIds), ...visibleAssignmentIds])])
+  }
+
+  const saveAssignments = async () => {
+    if (!selectedDealerId) return
+    await runAction(async () => {
+      await api('/api/admin/assignments', token, {
+        method: 'PUT',
+        body: JSON.stringify({ dealerId: selectedDealerId, productIds: selectedProductIds }),
       })
+      setDraftProductIds(null)
       await refresh()
     })
   }
@@ -472,27 +521,105 @@ function ManufacturerWorkspace({
         {section === 'assignments' && (
           <div className="assignment-layout">
             <div className="form-card assignment-form">
-              <h3>Assign a product</h3>
-              <p className="muted small-text">Only assigned products and their shared price appear in a dealer catalog.</p>
+              <h3>Assign products</h3>
+              <p className="muted small-text">Choose a dealer, then open the product dropdown. Search to find a product, tick it to add, or use Select all, then save.</p>
               {data.dealers.length === 0 || activeProducts.length === 0 ? (
                 <EmptyState title="Add a dealer and product first" detail="Assignments require both records." />
               ) : (
-                <form className="stack-form" onSubmit={(event) => void assignProduct(event)}>
-                  <label>Dealer<select name="dealerId" required defaultValue=""><option value="" disabled>Select dealer</option>{data.dealers.map((dealer) => <option key={dealer.id} value={dealer.id}>{dealer.name} ({dealer.code})</option>)}</select></label>
-                  <label>Product<select name="productId" required defaultValue=""><option value="" disabled>Select product</option>{activeProducts.map((product) => <option key={product.id} value={product.id}>{product.name} - {formatPrice(product.finalPrice, product.currency)}</option>)}</select></label>
-                  <button className="button primary" disabled={busy}>Assign product</button>
-                </form>
+                <div className="stack-form">
+                  <label>Dealer
+                    <select
+                      value={selectedDealerId}
+                      onChange={(event) => {
+                        setAssignmentDealerId(event.target.value)
+                        setDraftProductIds(null)
+                        setProductMenuOpen(false)
+                        setProductSearch('')
+                      }}
+                    >
+                      {data.dealers.map((dealer) => <option key={dealer.id} value={dealer.id}>{dealer.name} ({dealer.code})</option>)}
+                    </select>
+                  </label>
+                  <div className="product-multiselect" ref={productMenuRef}>
+                    <span className="product-multiselect-label">Product</span>
+                    <button
+                      className="product-multiselect-trigger"
+                      type="button"
+                      disabled={busy}
+                      aria-expanded={productMenuOpen}
+                      aria-haspopup="listbox"
+                      onClick={() => setProductMenuOpen((open) => !open)}
+                    >
+                      <span>{selectedProductIds.length === 0 ? 'Select products' : `${selectedProductIds.length} product${selectedProductIds.length === 1 ? '' : 's'} selected`}</span>
+                      <span aria-hidden="true">⌄</span>
+                    </button>
+                    {productMenuOpen && (
+                      <div className="product-multiselect-menu" role="listbox" aria-multiselectable="true" aria-label="Products">
+                        <label className="product-search-field">
+                          <span className="visually-hidden">Search products</span>
+                          <input
+                            value={productSearch}
+                            onChange={(event) => setProductSearch(event.target.value)}
+                            placeholder="Search products to add..."
+                            disabled={busy}
+                          />
+                        </label>
+                        <div className="assignment-actions">
+                          <button className="button quiet" type="button" disabled={busy || visibleAssignmentIds.length === 0} onClick={selectVisibleProducts}>Select all</button>
+                        </div>
+                        {assignmentProducts.length === 0 ? (
+                          <p className="muted small-text">No matching products.</p>
+                        ) : (
+                          assignmentProducts.map((product) => {
+                            const checked = selectedProductIdSet.has(product.id)
+                            return (
+                              <label className={`assignment-product-row${checked ? ' selected' : ''}`} key={product.id} role="option" aria-selected={checked}>
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  disabled={busy}
+                                  onChange={() => toggleProduct(product.id)}
+                                  aria-label={`Assign ${product.name} to the selected dealer`}
+                                />
+                                <div className="product-info">
+                                  <strong>{product.name}</strong>
+                                  <span>{product.sku}{product.category ? ` · ${product.category}` : ''}</span>
+                                </div>
+                                {!product.active && <span className="status-pill archived">Archived</span>}
+                              </label>
+                            )
+                          })
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <button className="button primary" type="button" disabled={busy || !assignmentsDirty} onClick={() => void saveAssignments()}>Save assignments</button>
+                </div>
               )}
             </div>
             <div className="list-card">
-              <div className="list-title"><h3>Current assignments</h3><span className="count-badge">{data.assignments.length}</span></div>
-              {data.assignments.length === 0 ? <EmptyState title="No assignments yet" detail="Assign products to give dealers access to them." /> : (
+              <div className="list-title">
+                <h3>Assigned products</h3>
+                <span className="count-badge">{assignedDealerProducts.length}</span>
+              </div>
+              <p className="muted small-text">{selectedDealer ? `Products assigned to ${selectedDealer.name}.` : 'Select a dealer to see assigned products.'}</p>
+              {assignedProductIds.length === 0 ? (
+                <EmptyState title="No products assigned" detail="Tick products in the dropdown and save to give this dealer access." />
+              ) : assignedDealerProducts.length === 0 ? (
+                <EmptyState title="No matching products" detail="Try another product name or code." />
+              ) : (
                 <div className="assignment-list">
-                  {data.assignments.map((assignment) => (
-                    <article className="assignment-row" key={`${assignment.dealerId}:${assignment.productId}`}>
-                      <div className="product-info"><strong>{assignment.product.name}</strong><span>{assignment.product.sku} · {assignment.dealer.name}</span></div>
-                      <strong className="price">{formatPrice(assignment.product.price, assignment.product.currency)}</strong>
-                      <button className="button danger-quiet" onClick={() => removeAssignment(assignment.dealerId, assignment.productId)} disabled={busy} aria-label={`Remove ${assignment.product.name} from ${assignment.dealer.name}`}>Remove</button>
+                  {assignedDealerProducts.map((product) => (
+                    <article className="assignment-row" key={product.id}>
+                      <div className="product-icon">
+                        {product.imageDataUrl ? <img src={product.imageDataUrl} alt="" /> : product.name.slice(0, 1).toUpperCase()}
+                      </div>
+                      <div className="product-info">
+                        <strong>{product.name}</strong>
+                        <span>{product.sku}{product.category ? ` · ${product.category}` : ''}</span>
+                      </div>
+                      <strong className="price">{formatPrice(product.finalPrice, product.currency)}</strong>
+                      {!product.active && <span className="status-pill archived">Archived</span>}
                     </article>
                   ))}
                 </div>

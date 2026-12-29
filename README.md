@@ -5,7 +5,7 @@ A browser-based catalog MVP for manufacturers and their dealers.
 ## Version 1 behavior
 
 - Each manufacturer is a tenant with a single authorized manufacturer account.
-- A manufacturer creates dealer records, products, and dealer-product assignments.
+- A manufacturer creates dealer records, products, and dealer-product assignments. On **Assignments**, the manufacturer picks a dealer, opens the product dropdown, searches for products, ticks them to add, and can use **Select all** before saving. The right-hand list shows the products assigned to that dealer.
 - A manufacturer can open a product, update its details, upload or change its image, set a percent or amount discount, and archive or unarchive it. Products are not deleted.
 - Product price is shared across dealers; only assigned products are returned to a dealer. Archived products stay hidden from dealers.
 - Dealer catalog cards show the current manufacturer price. If a discount is set, the original price is shown struck through and the price after discount is shown beside it.
@@ -69,7 +69,7 @@ Requirements: Node.js 22+, npm, and Docker.
    ./scripts/load-demo-catalog.sh --sku PMP-200 --name "Valve kit" --price 2500.00 --description "Spare valve kit"
    ```
 
-   After loading products, sign in as `m-admin` and assign them to `DLR-001` in the manufacturer portal. `dealer-user` sees a product only after that assignment.
+   After loading products, sign in as `m-admin`, open **Assignments**, choose `DLR-001`, open the product dropdown, search or tick products to add, and save. Use **Select all** to tick every listed product. The assigned product list on the right shows what that dealer can see. `dealer-user` sees a product only after that assignment is saved.
 
    To load the dummy products and assign them to `DLR-001` in one step:
 
@@ -145,7 +145,7 @@ Dealer IDs are authorization context, not secrets. The API still checks that the
 - `POST /api/admin/products/:id/image`, `DELETE /api/admin/products/:id/image`
 - `POST /api/admin/products/:id/archive`, `POST /api/admin/products/:id/unarchive`
 - `GET /api/admin/dealers`, `POST /api/admin/dealers`
-- `GET /api/admin/assignments`, `POST /api/admin/assignments`
+- `GET /api/admin/assignments`, `POST /api/admin/assignments`, `PUT /api/admin/assignments`
 - `DELETE /api/admin/assignments/:dealerId/:productId`
 
 Manufacturer product, dealer, assignment, and profile changes are recorded in the tenant-scoped audit table. After pulling product catalog changes, run `npm run db:push` so the new product fields exist.
