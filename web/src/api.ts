@@ -236,6 +236,12 @@ export async function api<T>(
   return (await response.json()) as T
 }
 
+export function discountLabel(product: Pick<CatalogProduct, 'discountType' | 'discountValue' | 'currency'>): string {
+  if (product.discountType === 'PERCENT') return `${Number(product.discountValue)}% off`
+  if (product.discountType === 'AMOUNT') return `${formatPrice(product.discountValue, product.currency)} off`
+  return ''
+}
+
 export function formatPrice(price: string, currency: string): string {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',

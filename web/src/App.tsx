@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import type { User } from 'oidc-client-ts'
-import { api, formatPrice, type AccountProfile, type Assignment, type CatalogProduct, type Dealer, type DealerDetail, type Principal, type Product } from './api'
+import { api, discountLabel, formatPrice, type AccountProfile, type Assignment, type CatalogProduct, type Dealer, type DealerDetail, type Principal, type Product } from './api'
 import { authManager } from './auth'
 import { CartPanel, ProductOrderControls } from './DealerCart'
-import { MAX_ORDER_LINES, readCart, summarizeCart, writeCart, type Cart } from './cart'
+import { MAX_ORDER_LINES, readCart, summarizeCart, writeCart, type Cart, type CartSummary } from './cart'
 import { OrdersPanel } from './Orders'
 import { useOrders } from './useOrders'
 import { ManufacturerProductPanel, ProductDetailWorkspace } from './ManufacturerProducts'
 import { FieldLabel, RequiredLegend } from './RequiredMark'
 import { applyTheme, getPreferredTheme, persistTheme, type Theme } from './theme'
+import { BrandMark, Drawer, EmptyState, Icon, LoadingState, PageHeader, Price, ProductThumb, SearchBox, Segmented, StatusPill, type IconName } from './ui'
 import './App.css'
 
 const PROFILE_PICTURE_MAX_BYTES = 1_000_000
@@ -19,6 +20,10 @@ type AdminData = {
   dealers: Dealer[]
   assignments: Assignment[]
 }
+
+type Section = 'products' | 'dealers' | 'assignments' | 'orders'
+type DealerSection = 'products' | 'cart' | 'orders'
+type NavItem = { id: string; label: string; icon: IconName; count: number | string; highlight?: boolean; active: boolean; onSelect: () => void }
 
 function App() {
   const [user, setUser] = useState<User | null>(null)
@@ -32,11 +37,28 @@ function App() {
   const [notice, setNotice] = useState('')
   const [query, setQuery] = useState('')
   const [view, setView] = useState<'catalog' | 'profile' | 'product' | 'dealer'>('catalog')
+  const [section, setSection] = useState<Section>('products')
+  const [navOpen, setNavOpen] = useState(false)
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null)
   const [selectedDealerId, setSelectedDealerId] = useState<string | null>(null)
   const initializationRef = useRef<Promise<User | null> | null>(null)
   const accountMenuRef = useRef<HTMLDetailsElement>(null)
   const [theme, setTheme] = useState<Theme>(() => getPreferredTheme())
+  const adminOrders = useOrders('/api/admin/orders', user && principal?.role === 'manufacturer' ? user.access_token : null)
+  const dealerEnabled = principal !== null && principal.role !== 'manufacturer' && principal.dealerActive !== false
+  const dealerOrders = useOrders('/api/orders', user && dealerEnabled ? user.access_token : null)
+  const [dealerSection, setDealerSection] = useState<DealerSection>('products')
+  const [placedOrderId, setPlacedOrderId] = useState<string | null>(null)
+  const [storedCart, setStoredCart] = useState<{ key: string; cart: Cart } | null>(null)
+  const cartSummary = useMemo(() => summarizeCart(storedCart?.cart ?? {}, dealerProducts), [storedCart, dealerProducts])
+
+  useEffect(() => {
+    if (storedCart) writeCart(storedCart.key, storedCart.cart)
+  }, [storedCart])
+
+  const setCart = (update: Cart | ((current: Cart) => Cart)) => {
+    setStoredCart((current) => current && { key: current.key, cart: typeof update === 'function' ? update(current.cart) : update })
+  }
 
   useEffect(() => {
     applyTheme(theme)
@@ -47,6 +69,25 @@ function App() {
     persistTheme(nextTheme)
     setTheme(nextTheme)
   }
+
+  useEffect(() => {
+    const closeMenus = (event: Event) => {
+      const menu = accountMenuRef.current
+      if (event instanceof KeyboardEvent) {
+        if (event.key !== 'Escape') return
+        menu?.removeAttribute('open')
+        setNavOpen(false)
+      } else if (menu && !menu.contains(event.target as Node)) {
+        menu.removeAttribute('open')
+      }
+    }
+    document.addEventListener('mousedown', closeMenus)
+    document.addEventListener('keydown', closeMenus)
+    return () => {
+      document.removeEventListener('mousedown', closeMenus)
+      document.removeEventListener('keydown', closeMenus)
+    }
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -91,6 +132,8 @@ function App() {
     } else if (currentPrincipal.dealerActive === false) {
       setDealerProducts([])
     } else {
+      const cartKey = `dealer-cart:${currentPrincipal.tenantId}:${currentPrincipal.dealerId ?? ''}`
+      setStoredCart((current) => (current?.key === cartKey ? current : { key: cartKey, cart: readCart(cartKey) }))
       setDealerProducts(await api<CatalogProduct[]>('/api/catalog', currentUser.access_token))
     }
   }, [])
@@ -148,16 +191,29 @@ function App() {
   if (!user) {
     return (
       <main className="login-page">
-        <div className="login-theme"><ThemeToggle theme={theme} onToggle={toggleTheme} /></div>
-        <div className="login-card">
-          <div className="brand-mark">DC</div>
-          <p className="eyebrow">DEALER CATALOG</p>
-          <h1>Product information, in one place.</h1>
-          <p className="muted">Sign in to manage your catalog or view products assigned to your dealer account.</p>
-          {error && <div className="alert error">{error}</div>}
-          <button className="button primary full-width" onClick={() => void signIn()}>Continue with Keycloak</button>
-          <p className="login-footnote">Secure sign-in powered by Keycloak</p>
-        </div>
+        <section className="login-showcase">
+          <div className="brand"><BrandMark /><span>Dealer Catalog</span></div>
+          <div className="login-showcase-copy">
+            <h2>One catalog for every dealer you work with.</h2>
+            <ul className="login-points">
+              <li><span><Icon name="products" /></span><div><strong>Manage products</strong><p>Keep product details, images, and prices up to date.</p></div></li>
+              <li><span><Icon name="assignments" /></span><div><strong>Control dealer access</strong><p>Choose exactly which products each dealer can see.</p></div></li>
+              <li><span><Icon name="tag" /></span><div><strong>Share current pricing</strong><p>Dealers always see the latest price and discount.</p></div></li>
+            </ul>
+          </div>
+          <p className="login-showcase-foot"><Icon name="shield" size={16} />Secure access for manufacturers and dealers</p>
+        </section>
+        <section className="login-panel">
+          <div className="login-theme"><ThemeToggle theme={theme} onToggle={toggleTheme} /></div>
+          <div className="login-card">
+            <div className="brand login-mobile-brand"><BrandMark /><span>Dealer Catalog</span></div>
+            <h1>Sign in to your catalog</h1>
+            <p className="muted">Manage your products or view the catalog assigned to your dealer account.</p>
+            {error && <div className="alert error" role="alert">{error}</div>}
+            <button className="button primary large full-width" onClick={() => void signIn()}>Continue with Keycloak</button>
+            <p className="login-footnote">Secure sign-in powered by Keycloak</p>
+          </div>
+        </section>
       </main>
     )
   }
@@ -166,7 +222,7 @@ function App() {
     return (
       <main className="center-state">
         <div className="center-theme"><ThemeToggle theme={theme} onToggle={toggleTheme} /></div>
-        <div className="alert error">{error || 'Account access is not configured.'}</div>
+        {error ? <div className="alert error" role="alert">{error}</div> : <><span className="spinner" />Loading your workspace</>}
       </main>
     )
   }
@@ -182,218 +238,285 @@ function App() {
     || welcomeName
   const initials = (welcomeName || firstName).charAt(0).toLocaleUpperCase()
   const closeAccountMenu = () => accountMenuRef.current?.removeAttribute('open')
-  return (
-    <div className="app-shell">
-      <header className="topbar">
-        <a
-          className="brand"
-          href="/"
-          aria-label="Dealer Catalog home"
-          onClick={(event) => {
-            event.preventDefault()
-            setView('catalog')
-            setSelectedProductId(null)
-            setSelectedDealerId(null)
-            setError('')
-            setNotice('')
-          }}
-        >
-          <span className="brand-mark small">DC</span>
-          <span className="brand-copy">
-            <span>Dealer Catalog</span>
-            <span className="brand-welcome">Welcome {welcomeName}</span>
-          </span>
-        </a>
-        <div className="topbar-actions">
-        <ThemeToggle theme={theme} onToggle={toggleTheme} />
-        <details className="account-menu" ref={accountMenuRef}>
-          <summary
-            className="account-menu-trigger"
-            aria-label={`Open ${welcomeName}'s account menu`}
-          >
-            <ProfileAvatar pictureDataUrl={profile?.pictureDataUrl ?? null} initials={initials} />
-            <span className="visually-hidden">{welcomeName}</span>
-            <span className="account-menu-chevron" aria-hidden="true">⌄</span>
-          </summary>
-          <div className="account-menu-panel">
-            <div className="account-menu-row">
-              <span>Signed in as</span>
-              <strong>{welcomeName}</strong>
-            </div>
-            <div className="account-menu-row">
-              <span>Role</span>
-              <strong>{principal.role === 'manufacturer' ? 'Manufacturer' : 'Dealer'}</strong>
-            </div>
-            {principal.role === 'dealer' && (
-              <>
-                <div className="account-menu-row">
-                  <span>Dealer</span>
-                  <strong>{principal.dealerName ?? 'Dealer name unavailable'}</strong>
-                </div>
-                <div className="account-menu-row">
-                  <span>Dealer ID</span>
-                  <strong>{principal.dealerCode ?? 'Dealer ID unavailable'}</strong>
-                </div>
-              </>
-            )}
-            <div className="account-menu-options" aria-label="Account options">
-              <button
-                className="account-menu-option"
-                onClick={() => {
-                  closeAccountMenu()
-                  setView('profile')
-                  setError('')
-                  setNotice('')
-                }}
-              >
-                My Profile
-              </button>
-              <button className="account-menu-option" disabled>Help &amp; Support</button>
-            </div>
-            <button className="button quiet account-menu-signout" onClick={() => void authManager.signoutRedirect()}>
-              Sign Out
-            </button>
-          </div>
-        </details>
+  const isManufacturer = principal.role === 'manufacturer'
+
+  const goToCatalog = (nextSection: Section = section) => {
+    if (nextSection !== section) setQuery('')
+    if (nextSection === 'orders' || view === 'dealer') adminOrders.reload()
+    setSection(nextSection)
+    setView('catalog')
+    setSelectedProductId(null)
+    setSelectedDealerId(null)
+    setNavOpen(false)
+    setError('')
+    setNotice('')
+    window.scrollTo(0, 0)
+  }
+
+  const refreshDealerCatalog = async () => {
+    setDealerProducts(await api<CatalogProduct[]>('/api/catalog', user.access_token))
+  }
+
+  const goToDealerSection = (next: DealerSection = dealerSection) => {
+    setPlacedOrderId(null)
+    setDealerSection(next)
+    if (next === 'orders') dealerOrders.reload()
+    if (next === 'cart' && dealerEnabled) void refreshDealerCatalog().catch(() => undefined)
+    setView('catalog')
+    setNavOpen(false)
+    setError('')
+    setNotice('')
+    window.scrollTo(0, 0)
+  }
+
+  const brand = (
+    <a className="brand" href="/" aria-label="Dealer Catalog home" onClick={(event) => { event.preventDefault(); if (isManufacturer) goToCatalog('products'); else goToDealerSection('products') }}>
+      <BrandMark />
+      <span className="brand-copy">
+        <span>Dealer Catalog</span>
+        <span className="brand-welcome">Welcome {welcomeName}</span>
+      </span>
+    </a>
+  )
+
+  const accountMenu = (
+    <details className="account-menu" ref={accountMenuRef}>
+      <summary className="account-menu-trigger" aria-label={`Open ${welcomeName}'s account menu`}>
+        <ProfileAvatar pictureDataUrl={profile?.pictureDataUrl ?? null} initials={initials} />
+        <span className="account-menu-name">
+          <strong>{isManufacturer ? welcomeName : principal.dealerName ?? welcomeName}</strong>
+          <span>{isManufacturer ? 'Manufacturer' : principal.dealerCode ?? 'Dealer'}</span>
+        </span>
+        <span className="account-menu-chevron"><Icon name="chevron" size={16} /></span>
+      </summary>
+      <div className="account-menu-panel">
+        <div className="account-menu-row">
+          <span>Signed in as</span>
+          <strong>{welcomeName}</strong>
         </div>
-      </header>
-
-      <main className="workspace">
-        {view === 'profile' ? (
-          <ProfileWorkspace
-            key={`${profile?.username ?? ''}:${profile?.firstName ?? ''}:${profile?.lastName ?? ''}:${profile?.nickname ?? ''}:${profile?.email ?? ''}:${profile?.pictureDataUrl ?? ''}`}
-            profile={profile}
-            busy={busy}
-            error={error}
-            notice={notice}
-            token={user.access_token}
-            runAction={runAction}
-            onSaved={(nextProfile, message) => {
-              setProfile(nextProfile)
-              setNotice(message)
-              window.setTimeout(() => setNotice(''), 3000)
-            }}
-            onBack={() => {
-              setView('catalog')
-              setError('')
-              setNotice('')
-            }}
-          />
-        ) : view === 'dealer' && selectedDealerId && principal.role === 'manufacturer' ? (
-          <DealerDetailWorkspace
-            key={selectedDealerId}
-            dealerId={selectedDealerId}
-            busy={busy}
-            error={error}
-            notice={notice}
-            token={user.access_token}
-            runAction={runAction}
-            onChanged={(message) => {
-              void loadData(user).catch((reason: unknown) => {
-                setError(reason instanceof Error ? reason.message : 'Unable to load catalog data')
-              })
-              setNotice(message)
-              window.setTimeout(() => setNotice(''), 3000)
-            }}
-            onBack={() => {
-              setView('catalog')
-              setSelectedDealerId(null)
-              setError('')
-              setNotice('')
-            }}
-          />
-        ) : view === 'product' && selectedProductId && principal.role === 'manufacturer' ? (
-          <ProductDetailWorkspace
-            key={selectedProductId}
-            productId={selectedProductId}
-            busy={busy}
-            error={error}
-            notice={notice}
-            token={user.access_token}
-            runAction={runAction}
-            onChanged={(_product, message) => {
-              void loadData(user).catch((reason: unknown) => {
-                setError(reason instanceof Error ? reason.message : 'Unable to load catalog data')
-              })
-              setNotice(message)
-              window.setTimeout(() => setNotice(''), 3000)
-            }}
-            onBack={() => {
-              setView('catalog')
-              setSelectedProductId(null)
-              setError('')
-              setNotice('')
-            }}
-          />
-        ) : (
+        <div className="account-menu-row">
+          <span>Role</span>
+          <strong>{isManufacturer ? 'Manufacturer' : 'Dealer'}</strong>
+        </div>
+        {!isManufacturer && (
           <>
-            <section className="welcome-row">
-              <div>
-                <p className="eyebrow">{principal.role === 'manufacturer' ? 'MANUFACTURER WORKSPACE' : 'YOUR CATALOG'}</p>
-                <h1>{principal.role === 'manufacturer' ? 'Catalog overview' : 'Products for your business'}</h1>
-                <p className="muted">
-                  {principal.role === 'manufacturer'
-                    ? 'Manage products, dealer accounts, and product access.'
-                    : 'Browse products and prices assigned to your dealer account.'}
-                </p>
-              </div>
-              <span className="online-indicator"><i /> Online catalog</span>
-            </section>
-
-            {error && <div className="alert error" role="alert">{error}</div>}
-            {notice && <div className="alert success" role="status">{notice}</div>}
-
-            {principal.role === 'manufacturer' ? (
-              <ManufacturerWorkspace
-                data={data}
-                query={query}
-                busy={busy}
-                setQuery={setQuery}
-                runAction={runAction}
-                refresh={refresh}
-                token={user.access_token}
-                onOpenProduct={(productId) => {
-                  setSelectedProductId(productId)
-                  setView('product')
-                  setError('')
-                  setNotice('')
-                }}
-                onOpenDealer={(dealerId) => {
-                  setSelectedDealerId(dealerId)
-                  setView('dealer')
-                  setError('')
-                  setNotice('')
-                }}
-              />
-            ) : principal.dealerActive === false ? (
-              <section className="panel">
-                <EmptyState title="Dealer account disabled" detail="Your manufacturer has disabled this dealer account. Contact them to restore catalog access." />
-              </section>
-            ) : (
-              <DealerWorkspace
-                products={dealerProducts}
-                query={query}
-                setQuery={setQuery}
-                token={user.access_token}
-                cartKey={`dealer-cart:${principal.tenantId}:${principal.dealerId ?? ''}`}
-                dealerName={principal.dealerName ?? ''}
-                onRefreshCatalog={async () => {
-                  setDealerProducts(await api<CatalogProduct[]>('/api/catalog', user.access_token))
-                }}
-              />
-            )}
+            <div className="account-menu-row">
+              <span>Dealer</span>
+              <strong>{principal.dealerName ?? 'Dealer name unavailable'}</strong>
+            </div>
+            <div className="account-menu-row">
+              <span>Dealer ID</span>
+              <strong>{principal.dealerCode ?? 'Dealer ID unavailable'}</strong>
+            </div>
           </>
         )}
-      </main>
-      <footer className="footer">Catalog data is provided by your manufacturer. Orders are subject to manufacturer confirmation.</footer>
+        <div className="account-menu-options" aria-label="Account options">
+          <button
+            className="account-menu-option"
+            onClick={() => {
+              closeAccountMenu()
+              setNavOpen(false)
+              setView('profile')
+              setError('')
+              setNotice('')
+              window.scrollTo(0, 0)
+            }}
+          >
+            <Icon name="user" size={16} />My Profile
+          </button>
+          <button className="account-menu-option" disabled><Icon name="help" size={16} />Help &amp; Support</button>
+          <button className="account-menu-option" onClick={() => void authManager.signoutRedirect()}>
+            <Icon name="logout" size={16} />Sign Out
+          </button>
+        </div>
+      </div>
+    </details>
+  )
+
+  const alerts = (
+    <>
+      {error && <div className="alert error" role="alert">{error}</div>}
+      {notice && <div className="alert success" role="status">{notice}</div>}
+    </>
+  )
+
+  const newOrderCount = adminOrders.orders?.filter((order) => order.status === 'SUBMITTED').length ?? 0
+  const manufacturerNav: { id: Section; label: string; icon: IconName; count: number | string; highlight?: boolean }[] = [
+    { id: 'products', label: 'Products', icon: 'products', count: data.products.filter((product) => product.active).length },
+    { id: 'dealers', label: 'Dealers', icon: 'dealers', count: data.dealers.filter((dealer) => dealer.active).length },
+    { id: 'assignments', label: 'Assignments', icon: 'assignments', count: data.assignments.length },
+    { id: 'orders', label: 'Orders', icon: 'orders', count: newOrderCount > 0 ? `${newOrderCount} new` : adminOrders.orders?.length ?? 0, highlight: newOrderCount > 0 },
+  ]
+  const cartCount = cartSummary.lines.length
+  const dealerNav: { id: DealerSection; label: string; icon: IconName; count: number | string; highlight?: boolean }[] = [
+    { id: 'products', label: 'Products', icon: 'products', count: dealerProducts.length },
+    { id: 'cart', label: 'Cart', icon: 'cart', count: cartCount, highlight: cartCount > 0 },
+    { id: 'orders', label: 'My Orders', icon: 'orders', count: dealerOrders.orders?.length ?? 0 },
+  ]
+  const navItems: NavItem[] = isManufacturer
+    ? manufacturerNav.map((item) => ({ ...item, active: view !== 'profile' && section === item.id, onSelect: () => goToCatalog(item.id) }))
+    : dealerEnabled
+      ? dealerNav.map((item) => ({ ...item, active: view !== 'profile' && dealerSection === item.id, onSelect: () => goToDealerSection(item.id) }))
+      : []
+
+  const content = view === 'profile' ? (
+    <ProfileWorkspace
+      key={`${profile?.username ?? ''}:${profile?.firstName ?? ''}:${profile?.lastName ?? ''}:${profile?.nickname ?? ''}:${profile?.email ?? ''}:${profile?.pictureDataUrl ?? ''}`}
+      profile={profile}
+      busy={busy}
+      error={error}
+      notice={notice}
+      token={user.access_token}
+      runAction={runAction}
+      onSaved={(nextProfile, message) => {
+        setProfile(nextProfile)
+        setNotice(message)
+        window.setTimeout(() => setNotice(''), 3000)
+      }}
+      onBack={() => (isManufacturer ? goToCatalog() : goToDealerSection())}
+    />
+  ) : view === 'dealer' && selectedDealerId && isManufacturer ? (
+    <DealerDetailWorkspace
+      key={selectedDealerId}
+      dealerId={selectedDealerId}
+      busy={busy}
+      error={error}
+      notice={notice}
+      token={user.access_token}
+      runAction={runAction}
+      onChanged={(message) => {
+        void loadData(user).catch((reason: unknown) => {
+          setError(reason instanceof Error ? reason.message : 'Unable to load catalog data')
+        })
+        setNotice(message)
+        window.setTimeout(() => setNotice(''), 3000)
+      }}
+      onBack={() => goToCatalog('dealers')}
+    />
+  ) : view === 'product' && selectedProductId && isManufacturer ? (
+    <ProductDetailWorkspace
+      key={selectedProductId}
+      productId={selectedProductId}
+      busy={busy}
+      error={error}
+      notice={notice}
+      token={user.access_token}
+      runAction={runAction}
+      onChanged={(_product, message) => {
+        void loadData(user).catch((reason: unknown) => {
+          setError(reason instanceof Error ? reason.message : 'Unable to load catalog data')
+        })
+        setNotice(message)
+        window.setTimeout(() => setNotice(''), 3000)
+      }}
+      onBack={() => goToCatalog('products')}
+    />
+  ) : isManufacturer ? (
+    <ManufacturerWorkspace
+      data={data}
+      adminOrders={adminOrders}
+      section={section}
+      query={query}
+      busy={busy}
+      error={error}
+      alerts={alerts}
+      setQuery={setQuery}
+      runAction={runAction}
+      refresh={refresh}
+      token={user.access_token}
+      onOpenProduct={(productId) => {
+        setSelectedProductId(productId)
+        setView('product')
+        setError('')
+        setNotice('')
+        window.scrollTo(0, 0)
+      }}
+      onOpenDealer={(dealerId) => {
+        setSelectedDealerId(dealerId)
+        setView('dealer')
+        setError('')
+        setNotice('')
+        window.scrollTo(0, 0)
+      }}
+    />
+  ) : principal.dealerActive === false ? (
+    <>
+      <PageHeader title="Your catalog" />
+      {alerts}
+      <EmptyState icon="shield" title="Dealer account disabled" detail="Your manufacturer has disabled this dealer account. Contact them to restore catalog access." />
+    </>
+  ) : (
+    <DealerWorkspace
+      products={dealerProducts}
+      query={query}
+      setQuery={setQuery}
+      alerts={alerts}
+      token={user.access_token}
+      section={dealerSection}
+      onOpenSection={goToDealerSection}
+      summary={cartSummary}
+      setCart={setCart}
+      dealerOrders={dealerOrders}
+      placedOrderId={placedOrderId}
+      onOrderPlaced={(orderId) => {
+        setCart({})
+        dealerOrders.reload()
+        setPlacedOrderId(orderId)
+        setDealerSection('orders')
+        window.scrollTo({ top: 0 })
+      }}
+      dealerName={principal.dealerName ?? ''}
+      onRefreshCatalog={refreshDealerCatalog}
+    />
+  )
+
+  return (
+    <div className="app-shell admin-shell">
+      <div className="mobile-bar">
+        <button className="icon-button" type="button" aria-label="Open navigation" aria-expanded={navOpen} aria-controls="sidebar" onClick={() => setNavOpen(true)}>
+          <Icon name="menu" />
+        </button>
+        {brand}
+      </div>
+      {navOpen && <button className="nav-backdrop" type="button" aria-label="Close navigation" onClick={() => setNavOpen(false)} />}
+      <aside id="sidebar" className={`sidebar${navOpen ? ' open' : ''}`}>
+        <div className="sidebar-head">
+          {brand}
+          <button className="icon-button sidebar-close" type="button" aria-label="Close navigation" onClick={() => setNavOpen(false)}><Icon name="close" /></button>
+        </div>
+        {navItems.length > 0 && (
+          <nav className="sidebar-nav" aria-label={isManufacturer ? 'Catalog management' : 'Dealer workspace'}>
+            <p className="sidebar-label">Catalog</p>
+            {navItems.map((item) => (
+              <button key={item.id} type="button" className={`nav-item${item.active ? ' active' : ''}`} aria-current={item.active ? 'page' : undefined} onClick={item.onSelect}>
+                <Icon name={item.icon} />
+                <span>{item.label}</span>
+                <span className={`nav-count${item.highlight ? ' highlight' : ''}`}>{item.count}</span>
+              </button>
+            ))}
+          </nav>
+        )}
+        <div className="sidebar-foot">
+          <ThemeToggle theme={theme} onToggle={toggleTheme} withLabel />
+          {accountMenu}
+        </div>
+      </aside>
+      <div className="admin-main">
+        <main className="workspace">{content}</main>
+        <footer className="footer">Catalog data is provided by your manufacturer. Orders are subject to manufacturer confirmation.</footer>
+      </div>
     </div>
   )
 }
 
 function ManufacturerWorkspace({
   data,
+  adminOrders,
+  section,
   query,
   busy,
+  error,
+  alerts,
   setQuery,
   runAction,
   refresh,
@@ -402,8 +525,12 @@ function ManufacturerWorkspace({
   onOpenDealer,
 }: {
   data: AdminData
+  adminOrders: ReturnType<typeof useOrders>
+  section: Section
   query: string
   busy: boolean
+  error: string
+  alerts: ReactNode
   setQuery: (value: string) => void
   runAction: (action: () => Promise<void>) => Promise<void>
   refresh: () => Promise<void>
@@ -411,9 +538,8 @@ function ManufacturerWorkspace({
   onOpenProduct: (productId: string) => void
   onOpenDealer: (dealerId: string) => void
 }) {
-  const [section, setSection] = useState<'products' | 'dealers' | 'assignments' | 'orders'>('products')
-  const { orders, loadError: ordersError, reload: reloadOrders } = useOrders('/api/admin/orders', token)
-  const newOrderCount = orders?.filter((order) => order.status === 'SUBMITTED').length ?? 0
+  const [creatingDealer, setCreatingDealer] = useState(false)
+  const [dealerSubmitted, setDealerSubmitted] = useState(false)
   const [dealerFilter, setDealerFilter] = useState<'active' | 'disabled'>('active')
   const [assignmentDealerId, setAssignmentDealerId] = useState('')
   const [dealerName, setDealerName] = useState('')
@@ -483,6 +609,7 @@ function ManufacturerWorkspace({
   const createDealer = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!dealerCreateReady) return
+    setDealerSubmitted(true)
     await runAction(async () => {
       await api('/api/admin/dealers', token, {
         method: 'POST',
@@ -491,6 +618,8 @@ function ManufacturerWorkspace({
       setDealerName('')
       setDealerCode('')
       setDealerFilter('active')
+      setCreatingDealer(false)
+      setDealerSubmitted(false)
       await refresh()
     })
   }
@@ -527,218 +656,271 @@ function ManufacturerWorkspace({
     })
   }
 
+  const dealerCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const assignment of data.assignments) counts.set(assignment.productId, (counts.get(assignment.productId) ?? 0) + 1)
+    return counts
+  }, [data.assignments])
+  const productCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const assignment of data.assignments) counts.set(assignment.dealerId, (counts.get(assignment.dealerId) ?? 0) + 1)
+    return counts
+  }, [data.assignments])
+
+  const openCreateDealer = () => {
+    setDealerSubmitted(false)
+    setCreatingDealer(true)
+  }
+
+  if (section === 'products') {
+    return (
+      <ManufacturerProductPanel
+        products={data.products}
+        dealerCounts={dealerCounts}
+        query={query}
+        setQuery={setQuery}
+        busy={busy}
+        error={error}
+        alerts={alerts}
+        token={token}
+        runAction={runAction}
+        onChanged={async () => {
+          await refresh()
+        }}
+        onOpen={onOpenProduct}
+      />
+    )
+  }
+
+  if (section === 'dealers') {
+    return (
+      <>
+        <PageHeader
+          title="Dealers"
+          description="Create dealer accounts and manage their access to your catalog."
+          actions={<button className="button primary" type="button" onClick={openCreateDealer}><Icon name="plus" size={16} />Add dealer</button>}
+        />
+        {!creatingDealer && alerts}
+        <div className="toolbar">
+          <Segmented
+            label="Dealer status"
+            value={dealerFilter}
+            onChange={setDealerFilter}
+            options={[
+              { value: 'active', label: 'Active', count: activeDealers.length },
+              { value: 'disabled', label: 'Disabled', count: data.dealers.length - activeDealers.length },
+            ]}
+          />
+          <SearchBox value={query} onChange={setQuery} label="Search dealers" placeholder="Search by dealer name or code" />
+        </div>
+        {visibleDealers.length === 0 ? (
+          query.trim() ? (
+            <EmptyState icon="search" title="No matching dealers" detail="Try another dealer name or code." />
+          ) : (
+            <EmptyState
+              icon="dealers"
+              title={dealerFilter === 'disabled' ? 'No disabled dealers' : 'No dealers yet'}
+              detail={dealerFilter === 'disabled' ? 'Disabled dealer accounts can be enabled from this list.' : 'New dealer accounts will appear here.'}
+            />
+          )
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Dealer</th>
+                  <th scope="col" className="hide-md">Keycloak dealer_id</th>
+                  <th scope="col" className="hide-sm">Products</th>
+                  <th scope="col" className="num"><span className="visually-hidden">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleDealers.map((dealer) => (
+                  <tr key={dealer.id} className="clickable-row" onClick={() => onOpenDealer(dealer.id)}>
+                    <td>
+                      <div className="entity">
+                        <span className="avatar" aria-hidden="true">{dealer.name.slice(0, 1).toUpperCase()}</span>
+                        <div className="product-info">
+                          <button className="row-link" type="button" onClick={(event) => { event.stopPropagation(); onOpenDealer(dealer.id) }}>{dealer.name}</button>
+                          <span className="sku">{dealer.code}</span>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="hide-md"><span className="dealer-id" onClick={(event) => event.stopPropagation()}>{dealer.id}</span></td>
+                    <td className="hide-sm">{productCounts.get(dealer.id) ?? 0}</td>
+                    <td className="num">
+                      {dealer.active ? (
+                        <button className="button danger-quiet small" type="button" disabled={busy} onClick={(event) => { event.stopPropagation(); setDealerEnabled(dealer.id, false) }}>Disable</button>
+                      ) : (
+                        <button className="button primary small" type="button" disabled={busy} onClick={(event) => { event.stopPropagation(); setDealerEnabled(dealer.id, true) }}>Enable</button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <Drawer
+          open={creatingDealer}
+          title="Create a dealer account"
+          description="Create the dealer record, then provision its login in Keycloak."
+          error={dealerSubmitted ? error : ''}
+          onClose={() => setCreatingDealer(false)}
+        >
+          <RequiredLegend />
+          <form className="stack-form" onSubmit={(event) => void createDealer(event)}>
+            <label><FieldLabel required>Dealer name</FieldLabel><input value={dealerName} onChange={(event) => setDealerName(event.target.value)} required maxLength={200} placeholder="Northside Distributors" /></label>
+            <label><FieldLabel required>Dealer code</FieldLabel><input value={dealerCode} onChange={(event) => setDealerCode(event.target.value)} required maxLength={80} placeholder="DLR-001" /></label>
+            <div className="form-footer">
+              <button className="button primary" disabled={busy || !dealerCreateReady}>Create dealer</button>
+            </div>
+          </form>
+        </Drawer>
+      </>
+    )
+  }
+
+  if (section === 'orders') {
+    return (
+      <>
+        <PageHeader
+          title="Orders"
+          description="Accept, reject, and track dealer orders."
+        />
+        {alerts}
+        <OrdersPanel
+          role="manufacturer"
+          token={token}
+          orders={adminOrders.orders}
+          loadError={adminOrders.loadError}
+          onReload={adminOrders.reload}
+          query={query}
+          toolbar={<SearchBox value={query} onChange={setQuery} label="Search orders" placeholder="Search by order, PO, or dealer" />}
+          dealers={data.dealers}
+        />
+      </>
+    )
+  }
+
   return (
     <>
-      <section className="stat-grid" aria-label="Catalog summary">
-        <StatCard label="Active products" value={activeProducts.length} icon="P" />
-        <StatCard label="Dealer accounts" value={activeDealers.length} icon="D" />
-        <StatCard label="Product assignments" value={data.assignments.length} icon="A" />
-      </section>
-
-      <section className="panel">
-        <div className="panel-heading">
-          <div>
-            <h2>Manage your catalog</h2>
-            <p className="muted">Changes apply only to your manufacturer workspace.</p>
-          </div>
-          <label className="search-box">
-            <span className="visually-hidden">Search current section</span>
-            <span aria-hidden="true">⌕</span>
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search..." />
-          </label>
-        </div>
-
-        <div className="tabs" role="tablist" aria-label="Catalog management">
-          <TabButton active={section === 'products'} onClick={() => setSection('products')}>Products</TabButton>
-          <TabButton active={section === 'dealers'} onClick={() => setSection('dealers')}>Dealers</TabButton>
-          <TabButton active={section === 'assignments'} onClick={() => setSection('assignments')}>Assignments</TabButton>
-          <TabButton
-            active={section === 'orders'}
-            onClick={() => {
-              setSection('orders')
-              reloadOrders()
-            }}
-          >
-            {newOrderCount > 0 ? `Orders (${newOrderCount} new)` : 'Orders'}
-          </TabButton>
-        </div>
-
-        {section === 'orders' && (
-          <OrdersPanel role="manufacturer" token={token} orders={orders} loadError={ordersError} onReload={reloadOrders} query={query} dealers={data.dealers} />
-        )}
-
-        {section === 'products' && (
-          <ManufacturerProductPanel
-            products={data.products}
-            query={query}
-            busy={busy}
-            token={token}
-            runAction={runAction}
-            onChanged={async () => {
-              await refresh()
-            }}
-            onOpen={onOpenProduct}
-          />
-        )}
-
-        {section === 'dealers' && (
-          <div className="management-layout">
-            <div className="form-card">
-              <h3>Create a dealer account</h3>
-              <p className="muted small-text">Create the dealer record, then provision its login in Keycloak.</p>
-              <RequiredLegend />
-              <form className="stack-form" onSubmit={(event) => void createDealer(event)}>
-                <label><FieldLabel required>Dealer name</FieldLabel><input value={dealerName} onChange={(event) => setDealerName(event.target.value)} required maxLength={200} placeholder="Example: Northside Distributors" /></label>
-                <label><FieldLabel required>Dealer code</FieldLabel><input value={dealerCode} onChange={(event) => setDealerCode(event.target.value)} required maxLength={80} placeholder="DLR-001" /></label>
-                <button className="button primary" disabled={busy || !dealerCreateReady}>Create dealer</button>
-              </form>
-            </div>
-            <div className="list-card">
-              <div className="list-title"><h3>Dealers</h3><span className="count-badge">{visibleDealers.length}</span></div>
-              <div className="product-status-tabs" role="tablist" aria-label="Dealer status">
-                <button type="button" className={`tab-button${dealerFilter === 'active' ? ' active' : ''}`} onClick={() => setDealerFilter('active')}>Active</button>
-                <button type="button" className={`tab-button${dealerFilter === 'disabled' ? ' active' : ''}`} onClick={() => setDealerFilter('disabled')}>Disabled</button>
-              </div>
-              {visibleDealers.length === 0 ? (
-                <EmptyState
-                  title={dealerFilter === 'disabled' ? 'No disabled dealers' : 'No dealers yet'}
-                  detail={dealerFilter === 'disabled' ? 'Disabled dealer accounts can be enabled from this list.' : 'New dealer accounts will appear here.'}
-                />
-              ) : (
-                <div className="dealer-list">
-                  {visibleDealers.map((dealer) => (
-                    <article className="dealer-row" key={dealer.id}>
-                      <button className="dealer-row-button" type="button" onClick={() => onOpenDealer(dealer.id)}>
-                        <div className="avatar">{dealer.name.slice(0, 1).toUpperCase()}</div>
-                        <div className="product-info"><strong>{dealer.name}</strong><span>{dealer.code}</span><span className="dealer-id">Keycloak dealer_id: {dealer.id}</span></div>
-                      </button>
-                      <div className="dealer-row-actions">
-                        <span className={`status-pill${dealer.active ? '' : ' archived'}`}>{dealer.active ? 'Active' : 'Disabled'}</span>
-                        {dealer.active ? (
-                          <button className="button danger-quiet" type="button" disabled={busy} onClick={() => setDealerEnabled(dealer.id, false)}>Disable</button>
-                        ) : (
-                          <button className="button primary" type="button" disabled={busy} onClick={() => setDealerEnabled(dealer.id, true)}>Enable</button>
-                        )}
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {section === 'assignments' && (
-          <div className="assignment-layout">
-            <div className="form-card assignment-form">
-              <h3>Assign products</h3>
-              <p className="muted small-text">Choose a dealer, then open the product dropdown. Search to find a product, tick it to add, or use Select all, then save.</p>
-              {activeDealers.length === 0 || activeProducts.length === 0 ? (
-                <EmptyState title="Add an enabled dealer and product first" detail="Assignments require both an enabled dealer and an active product." />
-              ) : (
-                <div className="stack-form">
-                  <RequiredLegend />
-                  <label><FieldLabel required>Dealer</FieldLabel>
-                    <select
-                      value={selectedDealerId}
-                      onChange={(event) => {
-                        setAssignmentDealerId(event.target.value)
-                        setDraftProductIds(null)
-                        setProductMenuOpen(false)
-                        setProductSearch('')
-                      }}
-                    >
-                      {activeDealers.map((dealer) => <option key={dealer.id} value={dealer.id}>{dealer.name} ({dealer.code})</option>)}
-                    </select>
-                  </label>
-                  <div className="product-multiselect" ref={productMenuRef}>
-                    <span className="product-multiselect-label">Product</span>
-                    <button
-                      className="product-multiselect-trigger"
-                      type="button"
-                      disabled={busy}
-                      aria-expanded={productMenuOpen}
-                      aria-haspopup="listbox"
-                      onClick={() => setProductMenuOpen((open) => !open)}
-                    >
-                      <span>{selectedProductIds.length === 0 ? 'Select products' : `${selectedProductIds.length} product${selectedProductIds.length === 1 ? '' : 's'} selected`}</span>
-                      <span aria-hidden="true">⌄</span>
-                    </button>
-                    {productMenuOpen && (
-                      <div className="product-multiselect-menu" role="listbox" aria-multiselectable="true" aria-label="Products">
-                        <label className="product-search-field">
-                          <span className="visually-hidden">Search products</span>
-                          <input
-                            value={productSearch}
-                            onChange={(event) => setProductSearch(event.target.value)}
-                            placeholder="Search products to add..."
-                            disabled={busy}
-                          />
-                        </label>
-                        <div className="assignment-actions">
-                          <button className="button quiet" type="button" disabled={busy || visibleAssignmentIds.length === 0 || allVisibleProductsSelected} onClick={selectVisibleProducts}>Select all</button>
-                        </div>
-                        {assignmentProducts.length === 0 ? (
-                          <p className="muted small-text">No matching products.</p>
-                        ) : (
-                          assignmentProducts.map((product) => {
-                            const checked = selectedProductIdSet.has(product.id)
-                            return (
-                              <label className={`assignment-product-row${checked ? ' selected' : ''}`} key={product.id} role="option" aria-selected={checked}>
-                                <input
-                                  type="checkbox"
-                                  checked={checked}
-                                  disabled={busy}
-                                  onChange={() => toggleProduct(product.id)}
-                                  aria-label={`Assign ${product.name} to the selected dealer`}
-                                />
-                                <div className="product-info">
-                                  <strong>{product.name}</strong>
-                                  <span>{product.sku}{product.category ? ` · ${product.category}` : ''}</span>
-                                </div>
-                                {!product.active && <span className="status-pill archived">Archived</span>}
-                              </label>
-                            )
-                          })
-                        )}
-                      </div>
+      <PageHeader title="Assignments" description="Choose which products each dealer can see in their catalog." />
+      {alerts}
+      {activeDealers.length === 0 || activeProducts.length === 0 ? (
+        <EmptyState icon="assignments" title="Add an enabled dealer and product first" detail="Assignments require both an enabled dealer and an active product." />
+      ) : (
+        <div className="assignment-layout">
+          <section className="card assignment-form">
+            <h2>Assign products</h2>
+            <p className="muted">Choose a dealer, then open the product dropdown. Search to find a product, tick it to add, or use Select all, then save.</p>
+            <RequiredLegend />
+            <div className="stack-form">
+              <label><FieldLabel required>Dealer</FieldLabel>
+                <select
+                  value={selectedDealerId}
+                  onChange={(event) => {
+                    setAssignmentDealerId(event.target.value)
+                    setDraftProductIds(null)
+                    setProductMenuOpen(false)
+                    setProductSearch('')
+                  }}
+                >
+                  {activeDealers.map((dealer) => <option key={dealer.id} value={dealer.id}>{dealer.name} ({dealer.code})</option>)}
+                </select>
+              </label>
+              <div className="product-multiselect" ref={productMenuRef}>
+                <span className="product-multiselect-label">Product</span>
+                <button
+                  className="product-multiselect-trigger"
+                  type="button"
+                  disabled={busy}
+                  aria-expanded={productMenuOpen}
+                  aria-haspopup="listbox"
+                  onClick={() => setProductMenuOpen((open) => !open)}
+                >
+                  <span>{selectedProductIds.length === 0 ? 'Select products' : `${selectedProductIds.length} product${selectedProductIds.length === 1 ? '' : 's'} selected`}</span>
+                  <Icon name="chevron" size={16} />
+                </button>
+                {productMenuOpen && (
+                  <div className="product-multiselect-menu" role="listbox" aria-multiselectable="true" aria-label="Products">
+                    <label className="product-search-field">
+                      <span className="visually-hidden">Search products</span>
+                      <input
+                        value={productSearch}
+                        onChange={(event) => setProductSearch(event.target.value)}
+                        placeholder="Search products to add"
+                        disabled={busy}
+                      />
+                    </label>
+                    <div className="assignment-actions">
+                      <button className="button quiet small" type="button" disabled={busy || visibleAssignmentIds.length === 0 || allVisibleProductsSelected} onClick={selectVisibleProducts}>Select all</button>
+                    </div>
+                    {assignmentProducts.length === 0 ? (
+                      <p className="muted small-text">No matching products.</p>
+                    ) : (
+                      assignmentProducts.map((product) => {
+                        const checked = selectedProductIdSet.has(product.id)
+                        return (
+                          <label className={`assignment-product-row${checked ? ' selected' : ''}`} key={product.id} role="option" aria-selected={checked}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={busy}
+                              onChange={() => toggleProduct(product.id)}
+                              aria-label={`Assign ${product.name} to the selected dealer`}
+                            />
+                            <div className="product-info">
+                              <strong>{product.name}</strong>
+                              <span><span className="sku">{product.sku}</span>{product.category ? ` · ${product.category}` : ''}</span>
+                            </div>
+                            {!product.active && <StatusPill active={false} inactiveLabel="Archived" />}
+                          </label>
+                        )
+                      })
                     )}
                   </div>
-                  <button className="button primary" type="button" disabled={busy || !assignmentsDirty} onClick={() => void saveAssignments()}>Save assignments</button>
-                </div>
-              )}
-            </div>
-            <div className="list-card">
-              <div className="list-title">
-                <h3>Assigned products</h3>
-                <span className="count-badge">{assignedDealerProducts.length}</span>
+                )}
               </div>
-              <p className="muted small-text">{selectedDealer ? `Products assigned to ${selectedDealer.name}.` : 'Select a dealer to see assigned products.'}</p>
-              {assignedProductIds.length === 0 ? (
-                <EmptyState title="No products assigned" detail="Tick products in the dropdown and save to give this dealer access." />
-              ) : assignedDealerProducts.length === 0 ? (
-                <EmptyState title="No matching products" detail="Try another product name or code." />
-              ) : (
-                <div className="assignment-list">
-                  {assignedDealerProducts.map((product) => (
-                    <article className="assignment-row" key={product.id}>
-                      <div className="product-icon">
-                        {product.imageDataUrl ? <img src={product.imageDataUrl} alt="" /> : product.name.slice(0, 1).toUpperCase()}
-                      </div>
-                      <div className="product-info">
-                        <strong>{product.name}</strong>
-                        <span>{product.sku}{product.category ? ` · ${product.category}` : ''}</span>
-                      </div>
-                      <strong className="price">{formatPrice(product.finalPrice, product.currency)}</strong>
-                      {!product.active && <span className="status-pill archived">Archived</span>}
-                    </article>
-                  ))}
-                </div>
-              )}
+              {assignmentsDirty && <p className="dirty-note">You have unsaved changes.</p>}
+              <button className="button primary full-width" type="button" disabled={busy || !assignmentsDirty} onClick={() => void saveAssignments()}>Save assignments</button>
             </div>
-          </div>
-        )}
-      </section>
+          </section>
+
+          <section className="assignment-results">
+            <div className="section-head">
+              <div>
+                <div className="list-title">
+                  <h2>Assigned products</h2>
+                  <span className="count-badge">{assignedDealerProducts.length}</span>
+                </div>
+                <p className="muted">{selectedDealer ? `Products assigned to ${selectedDealer.name}.` : 'Select a dealer to see assigned products.'}</p>
+              </div>
+              <SearchBox value={query} onChange={setQuery} label="Search assigned products" placeholder="Search assigned products" />
+            </div>
+            {assignedProductIds.length === 0 ? (
+              <EmptyState icon="assignments" title="No products assigned" detail="Tick products in the dropdown and save to give this dealer access." />
+            ) : assignedDealerProducts.length === 0 ? (
+              <EmptyState icon="search" title="No matching products" detail="Try another product name or code." />
+            ) : (
+              <div className="card list-card">
+                {assignedDealerProducts.map((product) => (
+                  <article className="assignment-row" key={product.id}>
+                    <ProductThumb name={product.name} imageDataUrl={product.imageDataUrl} />
+                    <div className="product-info">
+                      <strong>{product.name}</strong>
+                      <span><span className="sku">{product.sku}</span>{product.category ? ` · ${product.category}` : ''}</span>
+                    </div>
+                    {!product.active && <StatusPill active={false} inactiveLabel="Archived" />}
+                    <Price product={product} />
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
     </>
   )
 }
@@ -747,32 +929,37 @@ function DealerWorkspace({
   products,
   query,
   setQuery,
+  alerts,
   token,
-  cartKey,
+  section,
+  onOpenSection,
+  summary,
+  setCart,
+  dealerOrders,
+  placedOrderId,
+  onOrderPlaced,
   dealerName,
   onRefreshCatalog,
 }: {
   products: CatalogProduct[]
   query: string
   setQuery: (value: string) => void
+  alerts: ReactNode
   token: string
-  cartKey: string
+  section: DealerSection
+  onOpenSection: (next: DealerSection) => void
+  summary: CartSummary
+  setCart: (update: Cart | ((current: Cart) => Cart)) => void
+  dealerOrders: ReturnType<typeof useOrders>
+  placedOrderId: string | null
+  onOrderPlaced: (orderId: string) => void
   dealerName: string
   onRefreshCatalog: () => Promise<void>
 }) {
-  type DealerSection = 'products' | 'cart' | 'orders'
+  const [layout, setLayout] = useState<'grid' | 'list'>('grid')
   const visibleProducts = useMemo(() => filterProducts(products, query), [products, query])
-  const [section, setSection] = useState<DealerSection>('products')
-  const [cart, setCart] = useState<Cart>(() => readCart(cartKey))
-  const [placedOrderId, setPlacedOrderId] = useState<string | null>(null)
   const [orderQuery, setOrderQuery] = useState('')
-  const { orders, loadError: ordersError, reload: reloadOrders } = useOrders('/api/orders', token)
-  const summary = useMemo(() => summarizeCart(cart, products), [cart, products])
   const cartQuantities = useMemo(() => new Map(summary.lines.map((line) => [line.product.id, line.quantity])), [summary])
-
-  useEffect(() => {
-    writeCart(cartKey, cart)
-  }, [cartKey, cart])
 
   const setQuantity = (productId: string, quantity: number) => {
     setCart((current) => ({ ...current, [productId]: quantity }))
@@ -786,13 +973,6 @@ function DealerWorkspace({
     })
   }
 
-  const openSection = (next: DealerSection) => {
-    setPlacedOrderId(null)
-    setSection(next)
-    if (next === 'orders') reloadOrders()
-    if (next === 'cart') void onRefreshCatalog().catch(() => undefined)
-  }
-
   const blockedReason = (product: CatalogProduct) => {
     if (summary.lines.length >= MAX_ORDER_LINES) return `An order can contain at most ${MAX_ORDER_LINES} products.`
     if (summary.lines.length > 0 && product.currency !== summary.currency) return `Your cart uses ${summary.currency}. Order this product separately.`
@@ -800,103 +980,92 @@ function DealerWorkspace({
   }
 
   const heading = {
-    products: ['Your assigned products', 'Prices are set by your manufacturer.'],
+    products: ['Your catalog', `${products.length} product${products.length === 1 ? '' : 's'} assigned to your account. Prices are set by your manufacturer.`],
     cart: ['Your cart', 'Review quantities and delivery details before placing your order.'],
     orders: ['My orders', 'Track the orders you have placed with your manufacturer.'],
   }[section]
 
   return (
     <>
-      <section className="stat-grid dealer-stats">
-        <StatCard label="Products available" value={products.length} icon="P" />
-        <StatCard label="Access" value="Assigned" icon="✓" />
-      </section>
-      <section className="panel">
-        <div className="panel-heading dealer-panel-heading">
-          <div><h2>{heading[0]}</h2><p className="muted">{heading[1]}</p></div>
-          {section === 'products' && (
-            <label className="search-box"><span className="visually-hidden">Search products</span><span aria-hidden="true">⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products..." /></label>
-          )}
-          {section === 'orders' && (
-            <label className="search-box"><span className="visually-hidden">Search orders</span><span aria-hidden="true">⌕</span><input value={orderQuery} onChange={(event) => setOrderQuery(event.target.value)} placeholder="Search orders..." /></label>
-          )}
-        </div>
-        <div className="tabs" role="tablist" aria-label="Dealer workspace">
-          <TabButton active={section === 'products'} onClick={() => openSection('products')}>Products</TabButton>
-          <TabButton active={section === 'cart'} onClick={() => openSection('cart')}>
-            {summary.lines.length > 0 ? `Cart (${summary.lines.length})` : 'Cart'}
-          </TabButton>
-          <TabButton active={section === 'orders'} onClick={() => openSection('orders')}>My Orders</TabButton>
-        </div>
+      <PageHeader title={heading[0]} description={heading[1]} />
+      {alerts}
 
-        {section === 'cart' && (
-          <CartPanel
-            summary={summary}
-            token={token}
-            dealerName={dealerName}
-            onQuantity={setQuantity}
-            onRemove={removeFromCart}
-            onClearUnavailable={() => setCart(Object.fromEntries(summary.lines.map((line) => [line.product.id, line.quantity])))}
-            onBrowse={() => openSection('products')}
-            onRefreshCatalog={onRefreshCatalog}
-            onPlaced={(order) => {
-              setCart({})
-              reloadOrders()
-              setPlacedOrderId(order.id)
-              setSection('orders')
-              window.scrollTo({ top: 0 })
-            }}
+      {section === 'cart' && (
+        <CartPanel
+          summary={summary}
+          token={token}
+          dealerName={dealerName}
+          onQuantity={setQuantity}
+          onRemove={removeFromCart}
+          onClearUnavailable={() => setCart(Object.fromEntries(summary.lines.map((line) => [line.product.id, line.quantity])))}
+          onBrowse={() => onOpenSection('products')}
+          onRefreshCatalog={onRefreshCatalog}
+          onPlaced={(order) => onOrderPlaced(order.id)}
+        />
+      )}
+
+      {section === 'orders' && (
+        <OrdersPanel
+          key={placedOrderId ?? 'list'}
+          role="dealer"
+          token={token}
+          orders={dealerOrders.orders}
+          loadError={dealerOrders.loadError}
+          onReload={dealerOrders.reload}
+          query={orderQuery}
+          toolbar={<SearchBox value={orderQuery} onChange={setOrderQuery} label="Search orders" placeholder="Search by order or PO number" />}
+          placedOrderId={placedOrderId}
+        />
+      )}
+
+      {section === 'products' && (
+        <div className="toolbar dealer-toolbar">
+          <SearchBox value={query} onChange={setQuery} label="Search products" placeholder="Search by name or SKU" />
+          <Segmented
+            label="Catalog layout"
+            value={layout}
+            onChange={setLayout}
+            options={[
+              { value: 'grid', label: 'Grid view', icon: 'grid' },
+              { value: 'list', label: 'List view', icon: 'list' },
+            ]}
           />
-        )}
-
-        {section === 'orders' && (
-          <OrdersPanel
-            key={placedOrderId ?? 'list'}
-            role="dealer"
-            token={token}
-            orders={orders}
-            loadError={ordersError}
-            onReload={reloadOrders}
-            query={orderQuery}
-            placedOrderId={placedOrderId}
-          />
-        )}
-
-        {section !== 'products' ? null : visibleProducts.length === 0 ? (
-          <EmptyState title={products.length ? 'No matching products' : 'Your catalog is empty'} detail={products.length ? 'Try another product name or code.' : 'Your manufacturer has not assigned products to your dealer account yet.'} />
-        ) : (
-          <div className="dealer-product-grid dealer-order-grid">
-            {visibleProducts.map((product) => (
+        </div>
+      )}
+      {section !== 'products' ? null : visibleProducts.length === 0 ? (
+        <EmptyState icon={products.length ? 'search' : 'products'} title={products.length ? 'No matching products' : 'Your catalog is empty'} detail={products.length ? 'Try another product name or code.' : 'Your manufacturer has not assigned products to your dealer account yet.'} />
+      ) : (
+        <div className={`dealer-products dealer-products-${layout}`}>
+          {visibleProducts.map((product) => {
+            const discount = discountLabel(product)
+            return (
               <article className="dealer-product-card" key={product.id}>
-                <div className="catalog-placeholder">
-                  {product.imageDataUrl ? <img src={product.imageDataUrl} alt="" /> : 'PRODUCT'}
+                <div className={`catalog-placeholder${product.imageDataUrl ? ' has-image' : ''}`}>
+                  {product.imageDataUrl ? <img src={product.imageDataUrl} alt="" /> : <span><Icon name="image" size={28} />No image</span>}
+                  {discount && layout === 'grid' && <span className="discount-pill image-badge">{discount}</span>}
                 </div>
                 <div className="dealer-product-body">
-                  <span className="sku-label">{product.sku}</span>
+                  <span className="sku">{product.sku}</span>
                   <h3>{product.name}</h3>
                   <p>{product.description || 'Product details are available from your manufacturer.'}</p>
                   <div className="dealer-price-row">
-                    <span>{product.discountType === 'NONE' ? 'Catalog price' : 'Price'}</span>
-                    <div className="dealer-price-values">
-                      {product.discountType !== 'NONE' && (
-                        <span className="dealer-original-price">{formatPrice(product.price, product.currency)}</span>
-                      )}
-                      <strong>{formatPrice(product.finalPrice, product.currency)}</strong>
-                    </div>
+                    <strong>{formatPrice(product.finalPrice, product.currency)}</strong>
+                    {discount && <s className="original-price">{formatPrice(product.price, product.currency)}</s>}
+                    {discount && layout === 'list' && <span className="discount-pill">{discount}</span>}
                   </div>
                   <ProductOrderControls
                     product={product}
                     inCart={cartQuantities.get(product.id)}
                     blockedReason={blockedReason(product)}
                     onAdd={(quantity) => setQuantity(product.id, quantity)}
-                    onViewCart={() => openSection('cart')}
+                    onViewCart={() => onOpenSection('cart')}
                   />
                 </div>
               </article>
-            ))}
-          </div>
-        )}
-      </section>
+            )
+          })}
+        </div>
+      )}
     </>
   )
 }
@@ -1012,96 +1181,84 @@ function ProfileWorkspace({
 
   return (
     <>
-      <section className="welcome-row">
-        <div>
-          <p className="eyebrow">ACCOUNT</p>
-          <h1>My Profile</h1>
-          <p className="muted">Update your name, nickname, email, and profile picture. Username cannot be changed.</p>
-        </div>
-        <button className="button quiet" type="button" onClick={onBack}>Back to catalog</button>
-      </section>
+      <PageHeader
+        title="My Profile"
+        back={{ label: 'Back to catalog', onClick: onBack }}
+        description="Update your name, nickname, email, and profile picture. Username cannot be changed."
+      />
 
       {error && <div className="alert error" role="alert">{error}</div>}
       {formError && <div className="alert error" role="alert">{formError}</div>}
       {notice && <div className="alert success" role="status">{notice}</div>}
 
-      <section className="panel profile-panel">
-        <form className="profile-layout" onSubmit={(event) => void saveProfile(event)}>
+      <form className="settings" onSubmit={(event) => void saveProfile(event)}>
+        <section className="settings-row">
+          <div className="settings-copy">
+            <h2>Profile picture</h2>
+            <p className="muted">PNG, JPEG, or WebP up to 1 MB.</p>
+          </div>
           <div className="profile-picture-card">
             <ProfileAvatar pictureDataUrl={picturePreview} initials={initials} large />
-            <div>
-              <h2>Profile picture</h2>
-              <p className="muted small-text">PNG, JPEG, or WebP up to 1 MB.</p>
-              <div className="profile-picture-actions">
-                <label className="button quiet profile-upload-button">
-                  Upload picture
-                  <input className="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp" onChange={selectPicture} />
-                </label>
-                {picturePreview && (
-                  <button
-                    className="button danger-quiet"
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      setPictureFile(null)
-                      setRemovePicture(true)
-                      setFormError('')
-                    }}
-                  >
-                    Remove
-                  </button>
-                )}
-              </div>
+            <div className="profile-picture-actions">
+              <label className="button quiet profile-upload-button">
+                Upload picture
+                <input className="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp" onChange={selectPicture} />
+              </label>
+              {picturePreview && (
+                <button
+                  className="button danger-quiet"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setPictureFile(null)
+                    setRemovePicture(true)
+                    setFormError('')
+                  }}
+                >
+                  Remove
+                </button>
+              )}
             </div>
           </div>
+        </section>
 
-          <div className="form-card">
-            <h3>Account details</h3>
-            <p className="muted small-text">Username is locked. Nickname is optional and appears in the welcome message after login.</p>
+        <section className="settings-row">
+          <div className="settings-copy">
+            <h2>Account details</h2>
+            <p className="muted">Username is locked. Nickname is optional and appears in the welcome message after login.</p>
             <RequiredLegend />
-            <div className="stack-form">
+          </div>
+          <div className="stack-form">
+            <div className="form-grid">
               <label><FieldLabel>Username</FieldLabel><input value={profile?.username ?? ''} readOnly disabled /></label>
               <label><FieldLabel>Nickname</FieldLabel><input value={nickname} onChange={(event) => setNickname(event.target.value)} maxLength={80} placeholder="Shown after login if set" /></label>
               <label><FieldLabel required>First name</FieldLabel><input value={firstName} onChange={(event) => setFirstName(event.target.value)} required maxLength={255} /></label>
               <label><FieldLabel>Last name</FieldLabel><input value={lastName} onChange={(event) => setLastName(event.target.value)} maxLength={255} /></label>
-              <label><FieldLabel required>Email</FieldLabel><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={255} /></label>
+              <label className="span-2"><FieldLabel required>Email</FieldLabel><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={255} /></label>
+            </div>
+            <div className="form-footer">
               <button className="button primary" disabled={busy || !profileDirty || !profileReady}>Save profile</button>
             </div>
           </div>
-        </form>
-      </section>
+        </section>
+      </form>
     </>
   )
 }
 
-function ThemeToggle({ theme, onToggle }: { theme: Theme; onToggle: () => void }) {
+function ThemeToggle({ theme, onToggle, withLabel = false }: { theme: Theme; onToggle: () => void; withLabel?: boolean }) {
   const nextTheme = theme === 'dark' ? 'light' : 'dark'
   return (
     <button
-      className="theme-toggle"
+      className={withLabel ? 'nav-item theme-row' : 'icon-button theme-toggle'}
       type="button"
       onClick={onToggle}
       aria-label={`Switch to ${nextTheme} mode`}
       title={`Switch to ${nextTheme} mode`}
     >
-      {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+      <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
+      {withLabel && <span>{nextTheme === 'dark' ? 'Dark mode' : 'Light mode'}</span>}
     </button>
-  )
-}
-
-function MoonIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-      <path fill="currentColor" d="M16.4 13.3A7.1 7.1 0 0 1 10.6 4a7.6 7.6 0 1 0 9.4 10.2 7.1 7.1 0 0 1-3.6-.9Z" />
-    </svg>
-  )
-}
-
-function SunIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-      <path fill="currentColor" d="M12 8.2a3.8 3.8 0 1 1 0 7.6 3.8 3.8 0 0 1 0-7.6Zm0-5.4c.5 0 .9.4.9.9v1.4a.9.9 0 1 1-1.8 0V3.7c0-.5.4-.9.9-.9Zm0 16.3c.5 0 .9.4.9.9v1.4a.9.9 0 1 1-1.8 0v-1.4c0-.5.4-.9.9-.9ZM3.7 11.1h1.4a.9.9 0 1 1 0 1.8H3.7a.9.9 0 1 1 0-1.8Zm16.3 0h1.4a.9.9 0 1 1 0 1.8H20a.9.9 0 1 1 0-1.8ZM6.1 5.2l1 1a.9.9 0 0 1-1.3 1.3l-1-1A.9.9 0 0 1 6.1 5.2Zm12.9 12.8 1 1a.9.9 0 1 1-1.3 1.3l-1-1a.9.9 0 0 1 1.3-1.3ZM5.2 17.9l1-1a.9.9 0 1 1 1.3 1.3l-1 1a.9.9 0 1 1-1.3-1.3Zm12.8-12.9 1-1A.9.9 0 0 1 20.3 5.3l-1 1a.9.9 0 1 1-1.3-1.3Z" />
-    </svg>
   )
 }
 
@@ -1159,106 +1316,79 @@ function DealerDetailWorkspace({
     })
   }
 
+  const back = { label: 'Dealers', onClick: onBack }
+
   if (loadError) {
     return (
       <>
-        <section className="welcome-row">
-          <div>
-            <p className="eyebrow">DEALER</p>
-            <h1>Dealer details</h1>
-          </div>
-          <button className="button quiet" type="button" onClick={onBack}>Back to catalog</button>
-        </section>
+        <PageHeader title="Dealer details" back={back} />
         <div className="alert error" role="alert">{loadError}</div>
       </>
     )
   }
 
-  if (!dealer) {
-    return <div className="center-state"><span className="spinner" />Loading dealer</div>
-  }
+  if (!dealer) return <LoadingState label="Loading dealer" />
 
   return (
     <>
-      <section className="welcome-row">
-        <div>
-          <p className="eyebrow">DEALER</p>
-          <h1>{dealer.name}</h1>
-          <p className="muted">{dealer.active ? 'Review dealer details and assigned products.' : 'This dealer is disabled and cannot view the catalog.'}</p>
-        </div>
-        <button className="button quiet" type="button" onClick={onBack}>Back to catalog</button>
-      </section>
+      <PageHeader
+        title={dealer.name}
+        back={back}
+        badge={<StatusPill active={dealer.active} inactiveLabel="Disabled" />}
+        description={dealer.active ? 'Review dealer details and assigned products.' : 'This dealer is disabled and cannot view the catalog.'}
+        actions={dealer.active ? (
+          <button className="button danger-quiet" type="button" disabled={busy} onClick={() => setEnabled(false)}>Disable dealer</button>
+        ) : (
+          <button className="button primary" type="button" disabled={busy} onClick={() => setEnabled(true)}>Enable dealer</button>
+        )}
+      />
 
       {error && <div className="alert error" role="alert">{error}</div>}
       {notice && <div className="alert success" role="status">{notice}</div>}
 
-      <section className="panel profile-panel">
-        <div className="product-detail-toolbar">
-          <span className={`status-pill${dealer.active ? '' : ' archived'}`}>{dealer.active ? 'Active' : 'Disabled'}</span>
-          {dealer.active ? (
-            <button className="button danger-quiet" type="button" disabled={busy} onClick={() => setEnabled(false)}>Disable dealer</button>
-          ) : (
-            <button className="button primary" type="button" disabled={busy} onClick={() => setEnabled(true)}>Enable dealer</button>
-          )}
-        </div>
-        <div className="dealer-detail-grid">
-          <div className="dealer-detail-field"><span>Dealer name</span><strong>{dealer.name}</strong></div>
-          <div className="dealer-detail-field"><span>Dealer code</span><strong>{dealer.code}</strong></div>
-          <div className="dealer-detail-field"><span>Status</span><strong>{dealer.active ? 'Active' : 'Disabled'}</strong></div>
-          <div className="dealer-detail-field"><span>Created</span><strong>{formatDealerDate(dealer.createdAt)}</strong></div>
-          <div className="dealer-detail-field dealer-detail-wide"><span>Keycloak dealer_id</span><strong className="dealer-id">{dealer.id}</strong></div>
-          <div className="dealer-detail-field"><span>Assigned products</span><strong>{dealer.assignedProducts.length}</strong></div>
-        </div>
-      </section>
+      <dl className="card detail-grid">
+        <div><dt>Dealer name</dt><dd>{dealer.name}</dd></div>
+        <div><dt>Dealer code</dt><dd className="sku">{dealer.code}</dd></div>
+        <div><dt>Status</dt><dd>{dealer.active ? 'Active' : 'Disabled'}</dd></div>
+        <div><dt>Created</dt><dd>{formatDealerDate(dealer.createdAt)}</dd></div>
+        <div><dt>Keycloak dealer_id</dt><dd className="dealer-id">{dealer.id}</dd></div>
+        <div><dt>Assigned products</dt><dd>{dealer.assignedProducts.length}</dd></div>
+      </dl>
 
-      <section className="panel dealer-detail-products">
+      <section className="detail-section">
         <div className="list-title">
-          <h3>Assigned products</h3>
+          <h2>Assigned products</h2>
           <span className="count-badge">{dealer.assignedProducts.length}</span>
         </div>
         {dealer.assignedProducts.length === 0 ? (
-          <EmptyState title="No products assigned" detail="Assign products from the Assignments tab to give this dealer catalog access." />
+          <EmptyState icon="assignments" title="No products assigned" detail="Assign products from Assignments to give this dealer catalog access." />
         ) : (
-          <div className="assignment-list">
+          <div className="card list-card">
             {dealer.assignedProducts.map((product) => (
               <article className="assignment-row" key={product.id}>
-                <div className="product-icon">
-                  {product.imageDataUrl ? <img src={product.imageDataUrl} alt="" /> : product.name.slice(0, 1).toUpperCase()}
-                </div>
+                <ProductThumb name={product.name} imageDataUrl={product.imageDataUrl} />
                 <div className="product-info">
                   <strong>{product.name}</strong>
-                  <span>{product.sku}{product.category ? ` · ${product.category}` : ''}</span>
+                  <span><span className="sku">{product.sku}</span>{product.category ? ` · ${product.category}` : ''}</span>
                   <span>Assigned {formatDealerDate(product.assignedAt)}</span>
                 </div>
-                <strong className="price">{formatPrice(product.finalPrice, product.currency)}</strong>
-                {!product.active && <span className="status-pill archived">Archived</span>}
+                {!product.active && <StatusPill active={false} inactiveLabel="Archived" />}
+                <Price product={product} />
               </article>
             ))}
           </div>
         )}
       </section>
 
-      <section className="panel dealer-detail-products dealer-order-history">
+      <section className="detail-section">
         <div className="list-title">
-          <h3>Order history</h3>
+          <h2>Order history</h2>
           <span className="count-badge">{orders?.length ?? 0}</span>
         </div>
         <OrdersPanel role="manufacturer" token={token} orders={orders} loadError={ordersError} onReload={reloadOrders} />
       </section>
     </>
   )
-}
-
-function StatCard({ label, value, icon }: { label: string; value: string | number; icon: string }) {
-  return <article className="stat-card"><span className="stat-icon">{icon}</span><div><span className="stat-label">{label}</span><strong>{value}</strong></div></article>
-}
-
-function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: string }) {
-  return <button className={`tab-button${active ? ' active' : ''}`} role="tab" aria-selected={active} onClick={onClick}>{children}</button>
-}
-
-function EmptyState({ title, detail }: { title: string; detail: string }) {
-  return <div className="empty-state"><div className="empty-icon">-</div><strong>{title}</strong><p>{detail}</p></div>
 }
 
 export default App
