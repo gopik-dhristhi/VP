@@ -505,7 +505,9 @@ function DealerWorkspace({
           <div className="dealer-product-grid">
             {visibleProducts.map((product) => (
               <article className="dealer-product-card" key={product.id}>
-                <div className="catalog-placeholder">PRODUCT</div>
+                <div className="catalog-placeholder">
+                  {product.imageDataUrl ? <img src={product.imageDataUrl} alt="" /> : 'PRODUCT'}
+                </div>
                 <div className="dealer-product-body">
                   <span className="sku-label">{product.sku}</span>
                   <h3>{product.name}</h3>

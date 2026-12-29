@@ -61,6 +61,7 @@ export const productListSelect = {
   currency: true,
   discountType: true,
   discountValue: true,
+  image: true,
   imageMime: true,
   active: true,
 } as const

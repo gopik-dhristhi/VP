@@ -24,6 +24,7 @@ export interface CatalogProduct {
   description: string
   price: string
   currency: string
+  imageDataUrl: string | null
 }
 
 export interface Product extends CatalogProduct {
@@ -38,7 +39,6 @@ export interface Product extends CatalogProduct {
   finalPrice: string
   active: boolean
   hasImage: boolean
-  imageDataUrl?: string | null
 }
 
 export interface ProductDraft {

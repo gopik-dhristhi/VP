@@ -8,6 +8,7 @@ A browser-based catalog MVP for manufacturers and their dealers.
 - A manufacturer creates dealer records, products, and dealer-product assignments.
 - A manufacturer can open a product, update its details, upload or change its image, set a percent or amount discount, and archive or unarchive it. Products are not deleted.
 - Product price is shared across dealers; only assigned products are returned to a dealer. Archived products stay hidden from dealers.
+- Uploaded product images appear on the manufacturer product list and in the dealer catalog. Products without an image keep the letter or placeholder fallback.
 - Dealer accounts are provisioned in Keycloak by the operator after the manufacturer creates the dealer record.
 - Keycloak authenticates users; the API verifies access tokens and enforces roles, tenant ownership, and dealer assignments.
 - Signed-in users can update their own name, nickname, email, and profile picture from **My Profile**. Username cannot be changed. After login, the header shows `Welcome` with the nickname when one is saved, otherwise the username.

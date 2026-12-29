@@ -92,7 +92,8 @@ h3 { font-size:14px; letter-spacing:-.2px; margin-bottom:7px; }
 .product-image-preview img { width:100%; height:100%; object-fit:cover; display:block; }
 .product-detail-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
 .product-form { max-width:760px; }
-.product-icon,.avatar { flex:0 0 auto; width:35px; height:35px; display:grid; place-items:center; border-radius:10px; color:#496bd3; background:#eff3ff; font-size:11px; font-weight:800; }
+.product-icon,.avatar { flex:0 0 auto; width:35px; height:35px; display:grid; place-items:center; overflow:hidden; border-radius:10px; color:#496bd3; background:#eff3ff; font-size:11px; font-weight:800; }
+.product-icon img { width:100%; height:100%; object-fit:cover; display:block; }
 .avatar { border-radius:50%; color:#32755a; background:#e9f8f0; }
 .product-info { min-width:0; display:grid; gap:3px; flex:1; }
 .product-info strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; color:#29364b; }
@@ -113,7 +114,8 @@ h3 { font-size:14px; letter-spacing:-.2px; margin-bottom:7px; }
 .dealer-panel-heading { padding-bottom:21px; }
 .dealer-product-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:15px; padding:0 24px 25px; }
 .dealer-product-card { overflow:hidden; border:1px solid var(--line); border-radius:12px; }
-.catalog-placeholder { height:135px; display:grid; place-items:center; background:linear-gradient(140deg,#f3f6fc,#e8eef9); color:#a5afc0; font-size:10px; font-weight:700; letter-spacing:1.5px; }
+.catalog-placeholder { height:135px; display:grid; place-items:center; overflow:hidden; background:linear-gradient(140deg,#f3f6fc,#e8eef9); color:#a5afc0; font-size:10px; font-weight:700; letter-spacing:1.5px; }
+.catalog-placeholder img { width:100%; height:100%; object-fit:cover; display:block; }
 .dealer-product-body { padding:15px; }
 .sku-label { color:#7082aa; font-size:9px; font-weight:700; letter-spacing:.6px; }
 .dealer-product-body h3 { margin:6px 0; font-size:13px; }

@@ -121,7 +121,9 @@ export function ManufacturerProductPanel({
           <div className="product-list">
             {visibleProducts.map((product) => (
               <button className="product-row product-row-button" type="button" key={product.id} onClick={() => onOpen(product.id)}>
-                <div className="product-icon">{product.name.slice(0, 1).toUpperCase()}</div>
+                <div className="product-icon">
+                  {product.imageDataUrl ? <img src={product.imageDataUrl} alt="" /> : product.name.slice(0, 1).toUpperCase()}
+                </div>
                 <div className="product-info">
                   <strong>{product.name}</strong>
                   <span>{product.sku}{product.category ? ` · ${product.category}` : ''}</span>

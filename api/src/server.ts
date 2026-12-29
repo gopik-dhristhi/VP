@@ -352,6 +352,7 @@ app.get('/api/catalog', { preHandler: requireRole('dealer') }, async (request, r
     description: product.description,
     price: product.price.toFixed(2),
     currency: product.currency,
+    imageDataUrl: toPictureDataUrl(product.image, product.imageMime),
   }))
 })
 
@@ -404,7 +405,7 @@ app.get('/api/admin/products', { preHandler: manufacturerOnly }, async (request)
     select: productListSelect,
     orderBy: [{ active: 'desc' }, { name: 'asc' }],
   })
-  return products.map((product) => toAdminProduct(product))
+  return products.map((product) => toAdminProduct(product, true))
 })
 
 app.get('/api/admin/products/:id', { preHandler: manufacturerOnly }, async (request, reply) => {
