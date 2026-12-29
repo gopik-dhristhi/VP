@@ -14,7 +14,9 @@ A browser-based catalog MVP for manufacturers and their dealers.
 - Keycloak authenticates users; the API verifies access tokens and enforces roles, tenant ownership, and dealer assignments.
 - Signed-in users can update their own name, nickname, email, and profile picture from **My Profile**. Username cannot be changed. After login, the header shows `Welcome` with the nickname when one is saved, otherwise the username.
 - The catalog supports light and dark mode. The theme switch is available on the sign-in page and in the signed-in header, and the chosen theme is remembered in the browser.
-- The dealer portal is online-only and view-only. Orders, quotations, mobile/offline access, variants, and configurable attributes are not implemented yet.
+- Dealers can add assigned products to a cart and place an order. Checkout collects the ship-to name, contact person, phone numbers, email, shipping address, delivery instructions, GSTIN, and billing address, and saves them on the order. These fields are prefilled from the dealer's previous order. An optional purchase-order number, requested delivery date, and note can be added. Quantities respect each product's minimum order quantity. GST is added to the discounted price. The API recalculates prices and stores a snapshot of each item on the order. Dealers can track orders under **My Orders** and cancel an order while it is still submitted.
+- The manufacturer reviews orders on the **Orders** tab, filters them by status, dealer, and date, and accepts or rejects them. Accepted orders move from Confirmed to Dispatched to Delivered. Each dealer's detail page also shows its order history.
+- The dealer portal is online-only. Quotations, mobile/offline access, variants, and configurable attributes are not implemented yet.
 
 ## Stack
 
@@ -140,6 +142,8 @@ Dealer IDs are authorization context, not secrets. The API still checks that the
 - `GET /api/me/profile`, `PUT /api/me/profile` — signed-in user's name, nickname, and email. Username is returned and cannot be updated.
 - `POST /api/me/profile/picture`, `DELETE /api/me/profile/picture` — upload or remove the signed-in user's profile picture
 - `GET /api/catalog` — only the authenticated dealer's assigned active products
+- `GET /api/orders`, `POST /api/orders`, `GET /api/orders/:id`, `GET /api/orders/last-delivery`, `POST /api/orders/:id/cancel` — dealer orders
+- `GET /api/admin/orders`, `GET /api/admin/orders/:id`, `POST /api/admin/orders/:id/status` — manufacturer order management
 - `GET /api/admin/products`, `POST /api/admin/products`
 - `GET /api/admin/products/:id`, `PUT /api/admin/products/:id`
 - `POST /api/admin/products/:id/image`, `DELETE /api/admin/products/:id/image`
@@ -149,7 +153,7 @@ Dealer IDs are authorization context, not secrets. The API still checks that the
 - `GET /api/admin/assignments`, `POST /api/admin/assignments`, `PUT /api/admin/assignments`
 - `DELETE /api/admin/assignments/:dealerId/:productId`
 
-Manufacturer product, dealer, assignment, and profile changes are recorded in the tenant-scoped audit table. After pulling product catalog changes, run `npm run db:push` so the new product fields exist.
+Manufacturer product, dealer, assignment, order, and profile changes are recorded in the tenant-scoped audit table. After pulling schema changes, run `npm run db:push` so the new fields and order tables exist.
 
 ## Before production
 

@@ -23,6 +23,9 @@ export interface CatalogProduct {
   sku: string
   name: string
   description: string
+  unit: string
+  minOrderQty: number
+  gstPercent: string
   price: string
   currency: string
   discountType: DiscountType
@@ -130,6 +133,23 @@ export interface DealerAssignedProduct {
   active: boolean
 }
 
+export interface DealerDetails {
+  shipToName: string
+  contactPerson: string
+  contactPhone: string
+  alternatePhone: string
+  contactEmail: string
+  gstin: string
+  addressLine1: string
+  addressLine2: string
+  city: string
+  state: string
+  postalCode: string
+  country: string
+  billingAddress: string
+  deliveryInstructions: string
+}
+
 export interface DealerDetail extends Dealer {
   createdAt: string
   assignedProducts: DealerAssignedProduct[]
@@ -140,6 +160,49 @@ export interface Assignment {
   productId: string
   dealer: Pick<Dealer, 'id' | 'code' | 'name'>
   product: Pick<CatalogProduct, 'id' | 'sku' | 'name' | 'price' | 'currency'>
+}
+
+export type OrderStatus = 'SUBMITTED' | 'CONFIRMED' | 'DISPATCHED' | 'DELIVERED' | 'REJECTED' | 'CANCELLED'
+
+export interface OrderSummary {
+  id: string
+  orderNumber: string
+  status: OrderStatus
+  currency: string
+  total: string
+  purchaseOrderNo: string
+  itemCount: number
+  dealer: Pick<Dealer, 'id' | 'code' | 'name'>
+  createdAt: string
+  updatedAt: string
+}
+
+export interface OrderItem {
+  productId: string
+  sku: string
+  name: string
+  unit: string
+  hsnCode: string
+  quantity: number
+  listPrice: string
+  discountType: DiscountType
+  discountValue: string
+  unitPrice: string
+  gstPercent: string
+  lineSubtotal: string
+  taxAmount: string
+  lineTotal: string
+}
+
+export interface OrderDetail extends Omit<OrderSummary, 'itemCount'>, DealerDetails {
+  subtotal: string
+  discountTotal: string
+  taxTotal: string
+  deliveryAddress: string
+  requestedDeliveryDate: string
+  note: string
+  items: OrderItem[]
+  statusHistory: { status: OrderStatus; actorRole: string; reason: string; createdAt: string }[]
 }
 
 const apiUrl = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
