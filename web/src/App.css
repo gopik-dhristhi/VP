@@ -80,6 +80,18 @@ h3 { font-size:14px; letter-spacing:-.2px; margin-bottom:7px; }
 .count-badge { background:#f0f3f8; padding:3px 7px; border-radius:20px; color:#657287; font-size:10px; font-weight:700; }
 .product-row,.dealer-row,.assignment-row { display:flex; align-items:center; gap:12px; padding:13px 0; border-bottom:1px solid #eff1f5; }
 .product-row:last-child,.dealer-row:last-child,.assignment-row:last-child { border-bottom:0; }
+.product-row-button { width:100%; border:0; background:transparent; text-align:left; cursor:pointer; }
+.product-row-button:hover { background:#f8faff; }
+.product-row-meta { display:grid; justify-items:end; gap:4px; }
+.product-row-meta span { color:#8994a5; font-size:10px; }
+.product-status-tabs { display:flex; gap:18px; margin:0 0 8px; }
+.status-pill.archived { background:#f4f1ea; color:#8a6a32; }
+.product-form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.product-image-card { display:flex; align-items:center; gap:14px; padding:12px; border:1px solid var(--line); border-radius:10px; background:#fbfcfe; }
+.product-image-preview { width:88px; height:88px; flex:0 0 auto; display:grid; place-items:center; overflow:hidden; border-radius:12px; background:#eef2ff; color:#8a95a7; font-size:10px; font-weight:700; }
+.product-image-preview img { width:100%; height:100%; object-fit:cover; display:block; }
+.product-detail-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
+.product-form { max-width:760px; }
 .product-icon,.avatar { flex:0 0 auto; width:35px; height:35px; display:grid; place-items:center; border-radius:10px; color:#496bd3; background:#eff3ff; font-size:11px; font-weight:800; }
 .avatar { border-radius:50%; color:#32755a; background:#e9f8f0; }
 .product-info { min-width:0; display:grid; gap:3px; flex:1; }
@@ -150,4 +162,8 @@ h3 { font-size:14px; letter-spacing:-.2px; margin-bottom:7px; }
   .login-card { padding:28px 23px; }
   .profile-panel { padding:16px; }
   .profile-picture-card { align-items:flex-start; flex-direction:column; padding:16px; }
+  .product-form-grid { grid-template-columns:1fr; }
+  .product-image-card { align-items:flex-start; flex-direction:column; }
+  .product-row-button { align-items:flex-start; flex-wrap:wrap; }
+  .product-row-meta { justify-items:start; width:100%; }
 }

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import type { User } from 'oidc-client-ts'
-import { api, formatPrice, type AccountProfile, type Assignment, type Dealer, type Principal, type Product } from './api'
+import { api, formatPrice, type AccountProfile, type Assignment, type CatalogProduct, type Dealer, type Principal, type Product } from './api'
 import { authManager } from './auth'
+import { ManufacturerProductPanel, ProductDetailWorkspace } from './ManufacturerProducts'
 import './App.css'
 
 const PROFILE_PICTURE_MAX_BYTES = 1_000_000
@@ -18,13 +19,14 @@ function App() {
   const [principal, setPrincipal] = useState<Principal | null>(null)
   const [profile, setProfile] = useState<AccountProfile | null>(null)
   const [data, setData] = useState<AdminData>({ products: [], dealers: [], assignments: [] })
-  const [dealerProducts, setDealerProducts] = useState<Product[]>([])
+  const [dealerProducts, setDealerProducts] = useState<CatalogProduct[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [query, setQuery] = useState('')
-  const [view, setView] = useState<'catalog' | 'profile'>('catalog')
+  const [view, setView] = useState<'catalog' | 'profile' | 'product'>('catalog')
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(null)
   const initializationRef = useRef<Promise<User | null> | null>(null)
   const accountMenuRef = useRef<HTMLDetailsElement>(null)
 
@@ -69,7 +71,7 @@ function App() {
       ])
       setData({ products, dealers, assignments })
     } else {
-      setDealerProducts(await api<Product[]>('/api/catalog', currentUser.access_token))
+      setDealerProducts(await api<CatalogProduct[]>('/api/catalog', currentUser.access_token))
     }
   }, [])
 
@@ -158,6 +160,7 @@ function App() {
           onClick={(event) => {
             event.preventDefault()
             setView('catalog')
+            setSelectedProductId(null)
             setError('')
             setNotice('')
           }}
@@ -240,6 +243,29 @@ function App() {
               setNotice('')
             }}
           />
+        ) : view === 'product' && selectedProductId && principal.role === 'manufacturer' ? (
+          <ProductDetailWorkspace
+            key={selectedProductId}
+            productId={selectedProductId}
+            busy={busy}
+            error={error}
+            notice={notice}
+            token={user.access_token}
+            runAction={runAction}
+            onChanged={(_product, message) => {
+              void loadData(user).catch((reason: unknown) => {
+                setError(reason instanceof Error ? reason.message : 'Unable to load catalog data')
+              })
+              setNotice(message)
+              window.setTimeout(() => setNotice(''), 3000)
+            }}
+            onBack={() => {
+              setView('catalog')
+              setSelectedProductId(null)
+              setError('')
+              setNotice('')
+            }}
+          />
         ) : (
           <>
             <section className="welcome-row">
@@ -267,6 +293,12 @@ function App() {
                 runAction={runAction}
                 refresh={refresh}
                 token={user.access_token}
+                onOpenProduct={(productId) => {
+                  setSelectedProductId(productId)
+                  setView('product')
+                  setError('')
+                  setNotice('')
+                }}
               />
             ) : (
               <DealerWorkspace products={dealerProducts} query={query} setQuery={setQuery} />
@@ -287,6 +319,7 @@ function ManufacturerWorkspace({
   runAction,
   refresh,
   token,
+  onOpenProduct,
 }: {
   data: AdminData
   query: string
@@ -295,33 +328,14 @@ function ManufacturerWorkspace({
   runAction: (action: () => Promise<void>) => Promise<void>
   refresh: () => Promise<void>
   token: string
+  onOpenProduct: (productId: string) => void
 }) {
   const [section, setSection] = useState<'products' | 'dealers' | 'assignments'>('products')
-  const visibleProducts = useMemo(() => filterProducts(data.products, query), [data.products, query])
+  const activeProducts = useMemo(() => data.products.filter((product) => product.active), [data.products])
   const visibleDealers = useMemo(
     () => data.dealers.filter((dealer) => `${dealer.name} ${dealer.code}`.toLowerCase().includes(query.toLowerCase())),
     [data.dealers, query],
   )
-
-  const createProduct = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const form = event.currentTarget
-    const formData = new FormData(form)
-    await runAction(async () => {
-      await api('/api/admin/products', token, {
-        method: 'POST',
-        body: JSON.stringify({
-          sku: formData.get('sku'),
-          name: formData.get('name'),
-          description: formData.get('description'),
-          price: formData.get('price'),
-          currency: 'INR',
-        }),
-      })
-      form.reset()
-      await refresh()
-    })
-  }
 
   const createDealer = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -362,7 +376,7 @@ function ManufacturerWorkspace({
   return (
     <>
       <section className="stat-grid" aria-label="Catalog summary">
-        <StatCard label="Active products" value={data.products.length} icon="P" />
+        <StatCard label="Active products" value={activeProducts.length} icon="P" />
         <StatCard label="Dealer accounts" value={data.dealers.length} icon="D" />
         <StatCard label="Product assignments" value={data.assignments.length} icon="A" />
       </section>
@@ -387,33 +401,17 @@ function ManufacturerWorkspace({
         </div>
 
         {section === 'products' && (
-          <div className="management-layout">
-            <div className="form-card">
-              <h3>Add a product</h3>
-              <p className="muted small-text">The product price is shared by all dealers assigned to it.</p>
-              <form className="stack-form" onSubmit={(event) => void createProduct(event)}>
-                <label>Product name<input name="name" required maxLength={200} placeholder="Example: Industrial pump" /></label>
-                <label>SKU / product code<input name="sku" required maxLength={80} placeholder="PMP-100" /></label>
-                <label>Price (INR)<input name="price" required inputMode="decimal" pattern="[0-9]+([.][0-9]{1,2})?" placeholder="12500.00" /></label>
-                <label>Description<textarea name="description" rows={3} maxLength={5000} placeholder="Product details for dealers" /></label>
-                <button className="button primary" disabled={busy}>Add product</button>
-              </form>
-            </div>
-            <div className="list-card">
-              <div className="list-title"><h3>Products</h3><span className="count-badge">{visibleProducts.length}</span></div>
-              {visibleProducts.length === 0 ? <EmptyState title="No products yet" detail="Add your first product using the form." /> : (
-                <div className="product-list">
-                  {visibleProducts.map((product) => (
-                    <article className="product-row" key={product.id}>
-                      <div className="product-icon">P</div>
-                      <div className="product-info"><strong>{product.name}</strong><span>{product.sku}</span>{product.description && <p>{product.description}</p>}</div>
-                      <strong className="price">{formatPrice(product.price, product.currency)}</strong>
-                    </article>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
+          <ManufacturerProductPanel
+            products={data.products}
+            query={query}
+            busy={busy}
+            token={token}
+            runAction={runAction}
+            onChanged={async () => {
+              await refresh()
+            }}
+            onOpen={onOpenProduct}
+          />
         )}
 
         {section === 'dealers' && (
@@ -449,12 +447,12 @@ function ManufacturerWorkspace({
             <div className="form-card assignment-form">
               <h3>Assign a product</h3>
               <p className="muted small-text">Only assigned products and their shared price appear in a dealer catalog.</p>
-              {data.dealers.length === 0 || data.products.length === 0 ? (
+              {data.dealers.length === 0 || activeProducts.length === 0 ? (
                 <EmptyState title="Add a dealer and product first" detail="Assignments require both records." />
               ) : (
                 <form className="stack-form" onSubmit={(event) => void assignProduct(event)}>
                   <label>Dealer<select name="dealerId" required defaultValue=""><option value="" disabled>Select dealer</option>{data.dealers.map((dealer) => <option key={dealer.id} value={dealer.id}>{dealer.name} ({dealer.code})</option>)}</select></label>
-                  <label>Product<select name="productId" required defaultValue=""><option value="" disabled>Select product</option>{data.products.map((product) => <option key={product.id} value={product.id}>{product.name} - {formatPrice(product.price, product.currency)}</option>)}</select></label>
+                  <label>Product<select name="productId" required defaultValue=""><option value="" disabled>Select product</option>{activeProducts.map((product) => <option key={product.id} value={product.id}>{product.name} - {formatPrice(product.finalPrice, product.currency)}</option>)}</select></label>
                   <button className="button primary" disabled={busy}>Assign product</button>
                 </form>
               )}
@@ -485,7 +483,7 @@ function DealerWorkspace({
   query,
   setQuery,
 }: {
-  products: Product[]
+  products: CatalogProduct[]
   query: string
   setQuery: (value: string) => void
 }) {
@@ -523,7 +521,7 @@ function DealerWorkspace({
   )
 }
 
-function filterProducts(products: Product[], query: string) {
+function filterProducts(products: CatalogProduct[], query: string) {
   const normalized = query.trim().toLowerCase()
   if (!normalized) return products
   return products.filter((product) => `${product.name} ${product.sku} ${product.description}`.toLowerCase().includes(normalized))

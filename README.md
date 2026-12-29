@@ -6,7 +6,8 @@ A browser-based catalog MVP for manufacturers and their dealers.
 
 - Each manufacturer is a tenant with a single authorized manufacturer account.
 - A manufacturer creates dealer records, products, and dealer-product assignments.
-- Product price is shared across dealers; only assigned products are returned to a dealer.
+- A manufacturer can open a product, update its details, upload or change its image, set a percent or amount discount, and archive or unarchive it. Products are not deleted.
+- Product price is shared across dealers; only assigned products are returned to a dealer. Archived products stay hidden from dealers.
 - Dealer accounts are provisioned in Keycloak by the operator after the manufacturer creates the dealer record.
 - Keycloak authenticates users; the API verifies access tokens and enforces roles, tenant ownership, and dealer assignments.
 - Signed-in users can update their own name, nickname, email, and profile picture from **My Profile**. Username cannot be changed. After login, the header shows `Welcome` with the nickname when one is saved, otherwise the username.
@@ -137,11 +138,14 @@ Dealer IDs are authorization context, not secrets. The API still checks that the
 - `POST /api/me/profile/picture`, `DELETE /api/me/profile/picture` — upload or remove the signed-in user's profile picture
 - `GET /api/catalog` — only the authenticated dealer's assigned active products
 - `GET /api/admin/products`, `POST /api/admin/products`
+- `GET /api/admin/products/:id`, `PUT /api/admin/products/:id`
+- `POST /api/admin/products/:id/image`, `DELETE /api/admin/products/:id/image`
+- `POST /api/admin/products/:id/archive`, `POST /api/admin/products/:id/unarchive`
 - `GET /api/admin/dealers`, `POST /api/admin/dealers`
 - `GET /api/admin/assignments`, `POST /api/admin/assignments`
 - `DELETE /api/admin/assignments/:dealerId/:productId`
 
-Manufacturer product, dealer, assignment, and profile changes are recorded in the tenant-scoped audit table.
+Manufacturer product, dealer, assignment, and profile changes are recorded in the tenant-scoped audit table. After pulling product catalog changes, run `npm run db:push` so the new product fields exist.
 
 ## Before production
 

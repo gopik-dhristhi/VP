@@ -14,6 +14,13 @@ import {
   profileUpdateInput,
   toPictureDataUrl,
 } from './profile.js'
+import {
+  PRODUCT_IMAGE_MAX_BYTES,
+  productInput,
+  productListSelect,
+  productWriteData,
+  toAdminProduct,
+} from './product.js'
 
 const app = Fastify({ logger: true, bodyLimit: 2_000_000 })
 const prisma = new PrismaClient()
@@ -30,14 +37,6 @@ app.get('/health', async () => ({ status: 'ok' }))
 app.addHook('preHandler', async (request, reply) => {
   if (request.url === '/health') return
   await authenticate(request, reply)
-})
-
-const productInput = z.object({
-  sku: z.string().trim().min(1).max(80),
-  name: z.string().trim().min(1).max(200),
-  description: z.string().trim().max(5000).default(''),
-  price: z.string().regex(/^\d{1,10}(\.\d{1,2})?$/, 'Enter a price with up to 2 decimal places'),
-  currency: z.string().regex(/^[A-Za-z]{3}$/).default('INR'),
 })
 
 const dealerInput = z.object({
@@ -356,12 +355,64 @@ app.get('/api/catalog', { preHandler: requireRole('dealer') }, async (request, r
   }))
 })
 
+const productIdParams = z.object({ id: z.string().min(1) })
+
+async function loadTenantProduct(tenant: string, id: string) {
+  return prisma.product.findUnique({
+    where: { tenantId_id: { tenantId: tenant, id } },
+  })
+}
+
+async function readProductImage(request: FastifyRequest, reply: FastifyReply) {
+  const file = await request.file()
+  if (!file) {
+    await reply.code(400).send({ error: 'Choose a product image to upload' })
+    return null
+  }
+
+  let bytes: Buffer
+  try {
+    bytes = await file.toBuffer()
+  } catch (error) {
+    const tooLarge = typeof error === 'object' && error !== null && 'code' in error && error.code === 'FST_REQ_FILE_TOO_LARGE'
+    await reply.code(400).send({
+      error: tooLarge ? 'Product images must be 1 MB or smaller' : 'The product image could not be read',
+    })
+    return null
+  }
+
+  if (bytes.length === 0) {
+    await reply.code(400).send({ error: 'Choose a product image to upload' })
+    return null
+  }
+  if (bytes.length > PRODUCT_IMAGE_MAX_BYTES) {
+    await reply.code(400).send({ error: 'Product images must be 1 MB or smaller' })
+    return null
+  }
+
+  const mime = detectProfilePictureMime(bytes)
+  if (!mime) {
+    await reply.code(400).send({ error: 'Use a PNG, JPEG, or WebP image' })
+    return null
+  }
+  return { bytes, mime }
+}
+
 app.get('/api/admin/products', { preHandler: manufacturerOnly }, async (request) => {
   const products = await prisma.product.findMany({
-    where: { tenantId: tenantId(request), active: true },
-    orderBy: { name: 'asc' },
+    where: { tenantId: tenantId(request) },
+    select: productListSelect,
+    orderBy: [{ active: 'desc' }, { name: 'asc' }],
   })
-  return products.map((product) => ({ ...product, price: product.price.toFixed(2) }))
+  return products.map((product) => toAdminProduct(product))
+})
+
+app.get('/api/admin/products/:id', { preHandler: manufacturerOnly }, async (request, reply) => {
+  const params = productIdParams.safeParse(request.params)
+  if (!params.success) return reply.code(400).send({ error: 'Invalid product identifier' })
+  const product = await loadTenantProduct(tenantId(request), params.data.id)
+  if (!product) return reply.code(404).send({ error: 'Product not found' })
+  return toAdminProduct(product, true)
 })
 
 app.post('/api/admin/products', { preHandler: manufacturerOnly }, async (request, reply) => {
@@ -374,9 +425,7 @@ app.post('/api/admin/products', { preHandler: manufacturerOnly }, async (request
       const created = await tx.product.create({
         data: {
           tenantId: tenant,
-          ...parsed.data,
-          price: new Prisma.Decimal(parsed.data.price),
-          currency: parsed.data.currency.toUpperCase(),
+          ...productWriteData(parsed.data),
         },
       })
       await tx.auditEvent.create({
@@ -390,13 +439,158 @@ app.post('/api/admin/products', { preHandler: manufacturerOnly }, async (request
       })
       return created
     })
-    return reply.code(201).send({ ...product, price: product.price.toFixed(2) })
+    return reply.code(201).send(toAdminProduct(product, true))
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       return reply.code(409).send({ error: 'A product with this SKU already exists' })
     }
     throw error
   }
+})
+
+app.put('/api/admin/products/:id', { preHandler: manufacturerOnly }, async (request, reply) => {
+  const params = productIdParams.safeParse(request.params)
+  if (!params.success) return reply.code(400).send({ error: 'Invalid product identifier' })
+  const parsed = productInput.safeParse(request.body)
+  if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? 'Invalid product data' })
+
+  const tenant = tenantId(request)
+  const existing = await loadTenantProduct(tenant, params.data.id)
+  if (!existing) return reply.code(404).send({ error: 'Product not found' })
+
+  try {
+    const product = await prisma.$transaction(async (tx) => {
+      const updated = await tx.product.update({
+        where: { tenantId_id: { tenantId: tenant, id: existing.id } },
+        data: productWriteData(parsed.data),
+      })
+      await tx.auditEvent.create({
+        data: {
+          tenantId: tenant,
+          actorSub: actorSub(request),
+          action: 'product.updated',
+          entityType: 'product',
+          entityId: updated.id,
+        },
+      })
+      return updated
+    })
+    return toAdminProduct(product, true)
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      return reply.code(409).send({ error: 'A product with this SKU already exists' })
+    }
+    throw error
+  }
+})
+
+app.post('/api/admin/products/:id/image', { preHandler: manufacturerOnly }, async (request, reply) => {
+  const params = productIdParams.safeParse(request.params)
+  if (!params.success) return reply.code(400).send({ error: 'Invalid product identifier' })
+  const tenant = tenantId(request)
+  const existing = await loadTenantProduct(tenant, params.data.id)
+  if (!existing) return reply.code(404).send({ error: 'Product not found' })
+
+  const image = await readProductImage(request, reply)
+  if (!image) return
+
+  const product = await prisma.product.update({
+    where: { tenantId_id: { tenantId: tenant, id: existing.id } },
+    data: {
+      image: Uint8Array.from(image.bytes),
+      imageMime: image.mime,
+    },
+  })
+  await prisma.auditEvent.create({
+    data: {
+      tenantId: tenant,
+      actorSub: actorSub(request),
+      action: 'product.image.updated',
+      entityType: 'product',
+      entityId: product.id,
+    },
+  })
+  return toAdminProduct(product, true)
+})
+
+app.delete('/api/admin/products/:id/image', { preHandler: manufacturerOnly }, async (request, reply) => {
+  const params = productIdParams.safeParse(request.params)
+  if (!params.success) return reply.code(400).send({ error: 'Invalid product identifier' })
+  const tenant = tenantId(request)
+  const existing = await loadTenantProduct(tenant, params.data.id)
+  if (!existing) return reply.code(404).send({ error: 'Product not found' })
+  if (!existing.image) return reply.code(404).send({ error: 'No product image is saved' })
+
+  const product = await prisma.product.update({
+    where: { tenantId_id: { tenantId: tenant, id: existing.id } },
+    data: { image: null, imageMime: null },
+  })
+  await prisma.auditEvent.create({
+    data: {
+      tenantId: tenant,
+      actorSub: actorSub(request),
+      action: 'product.image.removed',
+      entityType: 'product',
+      entityId: product.id,
+    },
+  })
+  return toAdminProduct(product, true)
+})
+
+app.post('/api/admin/products/:id/archive', { preHandler: manufacturerOnly }, async (request, reply) => {
+  const params = productIdParams.safeParse(request.params)
+  if (!params.success) return reply.code(400).send({ error: 'Invalid product identifier' })
+  const tenant = tenantId(request)
+  const existing = await loadTenantProduct(tenant, params.data.id)
+  if (!existing) return reply.code(404).send({ error: 'Product not found' })
+
+  const product = existing.active
+    ? await prisma.$transaction(async (tx) => {
+      const archived = await tx.product.update({
+        where: { tenantId_id: { tenantId: tenant, id: existing.id } },
+        data: { active: false },
+      })
+      await tx.auditEvent.create({
+        data: {
+          tenantId: tenant,
+          actorSub: actorSub(request),
+          action: 'product.archived',
+          entityType: 'product',
+          entityId: archived.id,
+        },
+      })
+      return archived
+    })
+    : existing
+  return toAdminProduct(product, true)
+})
+
+app.post('/api/admin/products/:id/unarchive', { preHandler: manufacturerOnly }, async (request, reply) => {
+  const params = productIdParams.safeParse(request.params)
+  if (!params.success) return reply.code(400).send({ error: 'Invalid product identifier' })
+  const tenant = tenantId(request)
+  const existing = await loadTenantProduct(tenant, params.data.id)
+  if (!existing) return reply.code(404).send({ error: 'Product not found' })
+
+  const product = existing.active
+    ? existing
+    : await prisma.$transaction(async (tx) => {
+      const restored = await tx.product.update({
+        where: { tenantId_id: { tenantId: tenant, id: existing.id } },
+        data: { active: true },
+      })
+      await tx.auditEvent.create({
+        data: {
+          tenantId: tenant,
+          actorSub: actorSub(request),
+          action: 'product.unarchived',
+          entityType: 'product',
+          entityId: restored.id,
+        },
+      })
+      return restored
+    })
+  return toAdminProduct(product, true)
 })
 
 app.get('/api/admin/dealers', { preHandler: manufacturerOnly }, async (request) => {
