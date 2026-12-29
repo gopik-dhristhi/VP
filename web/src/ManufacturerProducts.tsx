@@ -21,6 +21,28 @@ function discountLabel(product: Product) {
   return 'No discount'
 }
 
+function productDraftChanged(draft: ProductDraft, product: Product) {
+  const original = productToDraft(product)
+  return (Object.keys(original) as (keyof ProductDraft)[]).some((field) => draft[field] !== original[field])
+}
+
+const moneyAmount = /^\d{1,10}(\.\d{1,2})?$/
+const percentAmount = /^\d{1,3}(\.\d{1,2})?$/
+
+function productDraftReady(draft: ProductDraft) {
+  if (!draft.name.trim() || !draft.sku.trim()) return false
+  const minOrderQty = Number(draft.minOrderQty)
+  if (!Number.isInteger(minOrderQty) || minOrderQty < 1) return false
+  if (!percentAmount.test(draft.gstPercent.trim()) || Number(draft.gstPercent) > 100) return false
+  if (!moneyAmount.test(draft.price.trim())) return false
+  if (draft.discountType === 'NONE') return true
+  if (!moneyAmount.test(draft.discountValue.trim())) return false
+  const discount = Number(draft.discountValue)
+  const price = Number(draft.price)
+  if (draft.discountType === 'PERCENT') return discount > 0 && discount <= 100
+  return discount > 0 && discount <= price
+}
+
 export function ManufacturerProductPanel({
   products,
   query,
@@ -53,8 +75,11 @@ export function ManufacturerProductPanel({
     })
   }, [filter, products, query])
 
+  const productCreateReady = productDraftReady(draft)
+
   const createProduct = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (!productCreateReady) return
     setFormError('')
     await runAction(async () => {
       const created = await api<Product>('/api/admin/products', token, {
@@ -91,6 +116,7 @@ export function ManufacturerProductPanel({
           selectedImage={imageFile}
           formError={formError}
           submitLabel="Add product"
+          submitDisabled={!productCreateReady}
           onDraftChange={setDraft}
           onImageSelect={(file, error) => {
             setFormError(error)
@@ -196,9 +222,18 @@ export function ProductDetailWorkspace({
   }, [productId, token])
 
   const imagePreview = selectedImageUrl ?? (removeImage ? null : product?.imageDataUrl ?? null)
+  const productDirty = Boolean(
+    product
+    && (
+      productDraftChanged(draft, product)
+      || imageFile !== null
+      || (removeImage && product.hasImage)
+    ),
+  )
 
   const saveProduct = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (!productDirty || !productDraftReady(draft)) return
     setFormError('')
     await runAction(async () => {
       let nextProduct = await api<Product>(`/api/admin/products/${encodeURIComponent(productId)}`, token, {
@@ -292,6 +327,7 @@ export function ProductDetailWorkspace({
           selectedImage={imageFile}
           formError=""
           submitLabel="Save product"
+          submitDisabled={!productDirty || !productDraftReady(draft)}
           onDraftChange={setDraft}
           onImageSelect={(file, error) => {
             setFormError(error)
@@ -319,6 +355,7 @@ function ProductFields({
   selectedImage,
   formError,
   submitLabel,
+  submitDisabled = false,
   onDraftChange,
   onImageSelect,
   onImageRemove,
@@ -330,6 +367,7 @@ function ProductFields({
   selectedImage: File | null
   formError: string
   submitLabel: string
+  submitDisabled?: boolean
   onDraftChange: (draft: ProductDraft) => void
   onImageSelect: (file: File | null, error: string) => void
   onImageRemove: () => void
@@ -418,7 +456,7 @@ function ProductFields({
         </label>
         <label>Final price<input value={finalPrice ? formatPrice(finalPrice, draft.currency) : '—'} readOnly disabled /></label>
       </div>
-      <button className="button primary" disabled={busy}>{submitLabel}</button>
+      <button className="button primary" disabled={busy || submitDisabled}>{submitLabel}</button>
     </form>
   )
 }

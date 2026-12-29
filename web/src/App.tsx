@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import type { User } from 'oidc-client-ts'
-import { api, formatPrice, type AccountProfile, type Assignment, type CatalogProduct, type Dealer, type Principal, type Product } from './api'
+import { api, formatPrice, type AccountProfile, type Assignment, type CatalogProduct, type Dealer, type DealerDetail, type Principal, type Product } from './api'
 import { authManager } from './auth'
 import { ManufacturerProductPanel, ProductDetailWorkspace } from './ManufacturerProducts'
 import { applyTheme, getPreferredTheme, persistTheme, type Theme } from './theme'
@@ -26,8 +26,9 @@ function App() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [query, setQuery] = useState('')
-  const [view, setView] = useState<'catalog' | 'profile' | 'product'>('catalog')
+  const [view, setView] = useState<'catalog' | 'profile' | 'product' | 'dealer'>('catalog')
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null)
+  const [selectedDealerId, setSelectedDealerId] = useState<string | null>(null)
   const initializationRef = useRef<Promise<User | null> | null>(null)
   const accountMenuRef = useRef<HTMLDetailsElement>(null)
   const [theme, setTheme] = useState<Theme>(() => getPreferredTheme())
@@ -82,6 +83,8 @@ function App() {
         api<Assignment[]>('/api/admin/assignments', currentUser.access_token),
       ])
       setData({ products, dealers, assignments })
+    } else if (currentPrincipal.dealerActive === false) {
+      setDealerProducts([])
     } else {
       setDealerProducts(await api<CatalogProduct[]>('/api/catalog', currentUser.access_token))
     }
@@ -185,6 +188,7 @@ function App() {
             event.preventDefault()
             setView('catalog')
             setSelectedProductId(null)
+            setSelectedDealerId(null)
             setError('')
             setNotice('')
           }}
@@ -270,6 +274,29 @@ function App() {
               setNotice('')
             }}
           />
+        ) : view === 'dealer' && selectedDealerId && principal.role === 'manufacturer' ? (
+          <DealerDetailWorkspace
+            key={selectedDealerId}
+            dealerId={selectedDealerId}
+            busy={busy}
+            error={error}
+            notice={notice}
+            token={user.access_token}
+            runAction={runAction}
+            onChanged={(message) => {
+              void loadData(user).catch((reason: unknown) => {
+                setError(reason instanceof Error ? reason.message : 'Unable to load catalog data')
+              })
+              setNotice(message)
+              window.setTimeout(() => setNotice(''), 3000)
+            }}
+            onBack={() => {
+              setView('catalog')
+              setSelectedDealerId(null)
+              setError('')
+              setNotice('')
+            }}
+          />
         ) : view === 'product' && selectedProductId && principal.role === 'manufacturer' ? (
           <ProductDetailWorkspace
             key={selectedProductId}
@@ -326,7 +353,17 @@ function App() {
                   setError('')
                   setNotice('')
                 }}
+                onOpenDealer={(dealerId) => {
+                  setSelectedDealerId(dealerId)
+                  setView('dealer')
+                  setError('')
+                  setNotice('')
+                }}
               />
+            ) : principal.dealerActive === false ? (
+              <section className="panel">
+                <EmptyState title="Dealer account disabled" detail="Your manufacturer has disabled this dealer account. Contact them to restore catalog access." />
+              </section>
             ) : (
               <DealerWorkspace products={dealerProducts} query={query} setQuery={setQuery} />
             )}
@@ -347,6 +384,7 @@ function ManufacturerWorkspace({
   refresh,
   token,
   onOpenProduct,
+  onOpenDealer,
 }: {
   data: AdminData
   query: string
@@ -356,21 +394,30 @@ function ManufacturerWorkspace({
   refresh: () => Promise<void>
   token: string
   onOpenProduct: (productId: string) => void
+  onOpenDealer: (dealerId: string) => void
 }) {
   const [section, setSection] = useState<'products' | 'dealers' | 'assignments'>('products')
+  const [dealerFilter, setDealerFilter] = useState<'active' | 'disabled'>('active')
   const [assignmentDealerId, setAssignmentDealerId] = useState('')
+  const [dealerName, setDealerName] = useState('')
+  const [dealerCode, setDealerCode] = useState('')
   const [draftProductIds, setDraftProductIds] = useState<string[] | null>(null)
   const [productMenuOpen, setProductMenuOpen] = useState(false)
   const [productSearch, setProductSearch] = useState('')
   const productMenuRef = useRef<HTMLDivElement>(null)
   const activeProducts = useMemo(() => data.products.filter((product) => product.active), [data.products])
+  const activeDealers = useMemo(() => data.dealers.filter((dealer) => dealer.active), [data.dealers])
   const visibleDealers = useMemo(
-    () => data.dealers.filter((dealer) => `${dealer.name} ${dealer.code}`.toLowerCase().includes(query.toLowerCase())),
-    [data.dealers, query],
+    () => data.dealers.filter((dealer) => {
+      const matchesFilter = dealerFilter === 'active' ? dealer.active : !dealer.active
+      if (!matchesFilter) return false
+      return `${dealer.name} ${dealer.code}`.toLowerCase().includes(query.toLowerCase())
+    }),
+    [data.dealers, dealerFilter, query],
   )
-  const selectedDealerId = data.dealers.some((dealer) => dealer.id === assignmentDealerId)
+  const selectedDealerId = activeDealers.some((dealer) => dealer.id === assignmentDealerId)
     ? assignmentDealerId
-    : (data.dealers[0]?.id ?? '')
+    : (activeDealers[0]?.id ?? '')
   const assignedProductIds = useMemo(
     () => data.assignments.filter((assignment) => assignment.dealerId === selectedDealerId).map((assignment) => assignment.productId),
     [data.assignments, selectedDealerId],
@@ -392,7 +439,7 @@ function ManufacturerWorkspace({
     const assigned = new Set(assignedProductIds)
     return selectedProductIds.some((productId) => !assigned.has(productId))
   }, [assignedProductIds, selectedProductIds])
-  const selectedDealer = data.dealers.find((dealer) => dealer.id === selectedDealerId) ?? null
+  const selectedDealer = activeDealers.find((dealer) => dealer.id === selectedDealerId) ?? null
   const assignedDealerProducts = useMemo(() => {
     const assigned = new Set(assignedProductIds)
     const normalized = query.trim().toLowerCase()
@@ -412,16 +459,30 @@ function ManufacturerWorkspace({
     return () => document.removeEventListener('mousedown', closeMenu)
   }, [productMenuOpen])
 
+  const dealerCreateReady = dealerName.trim() !== '' && dealerCode.trim() !== ''
+  const allVisibleProductsSelected = visibleAssignmentIds.length > 0
+    && visibleAssignmentIds.every((productId) => selectedProductIdSet.has(productId))
+
   const createDealer = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const form = event.currentTarget
-    const formData = new FormData(form)
+    if (!dealerCreateReady) return
     await runAction(async () => {
       await api('/api/admin/dealers', token, {
         method: 'POST',
-        body: JSON.stringify({ code: formData.get('code'), name: formData.get('name') }),
+        body: JSON.stringify({ code: dealerCode, name: dealerName }),
       })
-      form.reset()
+      setDealerName('')
+      setDealerCode('')
+      setDealerFilter('active')
+      await refresh()
+    })
+  }
+
+  const setDealerEnabled = (dealerId: string, enabled: boolean) => {
+    void runAction(async () => {
+      await api(`/api/admin/dealers/${encodeURIComponent(dealerId)}/${enabled ? 'enable' : 'disable'}`, token, {
+        method: 'POST',
+      })
       await refresh()
     })
   }
@@ -453,7 +514,7 @@ function ManufacturerWorkspace({
     <>
       <section className="stat-grid" aria-label="Catalog summary">
         <StatCard label="Active products" value={activeProducts.length} icon="P" />
-        <StatCard label="Dealer accounts" value={data.dealers.length} icon="D" />
+        <StatCard label="Dealer accounts" value={activeDealers.length} icon="D" />
         <StatCard label="Product assignments" value={data.assignments.length} icon="A" />
       </section>
 
@@ -496,20 +557,38 @@ function ManufacturerWorkspace({
               <h3>Create a dealer account</h3>
               <p className="muted small-text">Create the dealer record, then provision its login in Keycloak.</p>
               <form className="stack-form" onSubmit={(event) => void createDealer(event)}>
-                <label>Dealer name<input name="name" required maxLength={200} placeholder="Example: Northside Distributors" /></label>
-                <label>Dealer code<input name="code" required maxLength={80} placeholder="DLR-001" /></label>
-                <button className="button primary" disabled={busy}>Create dealer</button>
+                <label>Dealer name<input value={dealerName} onChange={(event) => setDealerName(event.target.value)} required maxLength={200} placeholder="Example: Northside Distributors" /></label>
+                <label>Dealer code<input value={dealerCode} onChange={(event) => setDealerCode(event.target.value)} required maxLength={80} placeholder="DLR-001" /></label>
+                <button className="button primary" disabled={busy || !dealerCreateReady}>Create dealer</button>
               </form>
             </div>
             <div className="list-card">
               <div className="list-title"><h3>Dealers</h3><span className="count-badge">{visibleDealers.length}</span></div>
-              {visibleDealers.length === 0 ? <EmptyState title="No dealers yet" detail="New dealer accounts will appear here." /> : (
+              <div className="product-status-tabs" role="tablist" aria-label="Dealer status">
+                <button type="button" className={`tab-button${dealerFilter === 'active' ? ' active' : ''}`} onClick={() => setDealerFilter('active')}>Active</button>
+                <button type="button" className={`tab-button${dealerFilter === 'disabled' ? ' active' : ''}`} onClick={() => setDealerFilter('disabled')}>Disabled</button>
+              </div>
+              {visibleDealers.length === 0 ? (
+                <EmptyState
+                  title={dealerFilter === 'disabled' ? 'No disabled dealers' : 'No dealers yet'}
+                  detail={dealerFilter === 'disabled' ? 'Disabled dealer accounts can be enabled from this list.' : 'New dealer accounts will appear here.'}
+                />
+              ) : (
                 <div className="dealer-list">
                   {visibleDealers.map((dealer) => (
                     <article className="dealer-row" key={dealer.id}>
-                      <div className="avatar">{dealer.name.slice(0, 1).toUpperCase()}</div>
-                      <div className="product-info"><strong>{dealer.name}</strong><span>{dealer.code}</span><span className="dealer-id">Keycloak dealer_id: {dealer.id}</span></div>
-                      <span className="status-pill">Active</span>
+                      <button className="dealer-row-button" type="button" onClick={() => onOpenDealer(dealer.id)}>
+                        <div className="avatar">{dealer.name.slice(0, 1).toUpperCase()}</div>
+                        <div className="product-info"><strong>{dealer.name}</strong><span>{dealer.code}</span><span className="dealer-id">Keycloak dealer_id: {dealer.id}</span></div>
+                      </button>
+                      <div className="dealer-row-actions">
+                        <span className={`status-pill${dealer.active ? '' : ' archived'}`}>{dealer.active ? 'Active' : 'Disabled'}</span>
+                        {dealer.active ? (
+                          <button className="button danger-quiet" type="button" disabled={busy} onClick={() => setDealerEnabled(dealer.id, false)}>Disable</button>
+                        ) : (
+                          <button className="button primary" type="button" disabled={busy} onClick={() => setDealerEnabled(dealer.id, true)}>Enable</button>
+                        )}
+                      </div>
                     </article>
                   ))}
                 </div>
@@ -523,8 +602,8 @@ function ManufacturerWorkspace({
             <div className="form-card assignment-form">
               <h3>Assign products</h3>
               <p className="muted small-text">Choose a dealer, then open the product dropdown. Search to find a product, tick it to add, or use Select all, then save.</p>
-              {data.dealers.length === 0 || activeProducts.length === 0 ? (
-                <EmptyState title="Add a dealer and product first" detail="Assignments require both records." />
+              {activeDealers.length === 0 || activeProducts.length === 0 ? (
+                <EmptyState title="Add an enabled dealer and product first" detail="Assignments require both an enabled dealer and an active product." />
               ) : (
                 <div className="stack-form">
                   <label>Dealer
@@ -537,7 +616,7 @@ function ManufacturerWorkspace({
                         setProductSearch('')
                       }}
                     >
-                      {data.dealers.map((dealer) => <option key={dealer.id} value={dealer.id}>{dealer.name} ({dealer.code})</option>)}
+                      {activeDealers.map((dealer) => <option key={dealer.id} value={dealer.id}>{dealer.name} ({dealer.code})</option>)}
                     </select>
                   </label>
                   <div className="product-multiselect" ref={productMenuRef}>
@@ -565,7 +644,7 @@ function ManufacturerWorkspace({
                           />
                         </label>
                         <div className="assignment-actions">
-                          <button className="button quiet" type="button" disabled={busy || visibleAssignmentIds.length === 0} onClick={selectVisibleProducts}>Select all</button>
+                          <button className="button quiet" type="button" disabled={busy || visibleAssignmentIds.length === 0 || allVisibleProductsSelected} onClick={selectVisibleProducts}>Select all</button>
                         </div>
                         {assignmentProducts.length === 0 ? (
                           <p className="muted small-text">No matching products.</p>
@@ -737,6 +816,18 @@ function ProfileWorkspace({
   }, [selectedPictureUrl])
 
   const picturePreview = selectedPictureUrl ?? (removePicture ? null : profile?.pictureDataUrl ?? null)
+  const profileDirty = Boolean(
+    profile
+    && (
+      firstName !== profile.firstName
+      || lastName !== profile.lastName
+      || nickname !== profile.nickname
+      || email !== profile.email
+      || pictureFile !== null
+      || (removePicture && Boolean(profile.pictureDataUrl))
+    ),
+  )
+  const profileReady = firstName.trim() !== '' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
 
   const selectPicture = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
@@ -757,6 +848,7 @@ function ProfileWorkspace({
 
   const saveProfile = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (!profileDirty || !profileReady) return
     setFormError('')
     await runAction(async () => {
       let nextProfile = await api<AccountProfile>('/api/me/profile', token, {
@@ -835,7 +927,7 @@ function ProfileWorkspace({
               <label>First name<input value={firstName} onChange={(event) => setFirstName(event.target.value)} required maxLength={255} /></label>
               <label>Last name<input value={lastName} onChange={(event) => setLastName(event.target.value)} maxLength={255} /></label>
               <label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={255} /></label>
-              <button className="button primary" disabled={busy}>Save profile</button>
+              <button className="button primary" disabled={busy || !profileDirty || !profileReady}>Save profile</button>
             </div>
           </div>
         </form>
@@ -872,6 +964,141 @@ function SunIcon() {
     <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
       <path fill="currentColor" d="M12 8.2a3.8 3.8 0 1 1 0 7.6 3.8 3.8 0 0 1 0-7.6Zm0-5.4c.5 0 .9.4.9.9v1.4a.9.9 0 1 1-1.8 0V3.7c0-.5.4-.9.9-.9Zm0 16.3c.5 0 .9.4.9.9v1.4a.9.9 0 1 1-1.8 0v-1.4c0-.5.4-.9.9-.9ZM3.7 11.1h1.4a.9.9 0 1 1 0 1.8H3.7a.9.9 0 1 1 0-1.8Zm16.3 0h1.4a.9.9 0 1 1 0 1.8H20a.9.9 0 1 1 0-1.8ZM6.1 5.2l1 1a.9.9 0 0 1-1.3 1.3l-1-1A.9.9 0 0 1 6.1 5.2Zm12.9 12.8 1 1a.9.9 0 1 1-1.3 1.3l-1-1a.9.9 0 0 1 1.3-1.3ZM5.2 17.9l1-1a.9.9 0 1 1 1.3 1.3l-1 1a.9.9 0 1 1-1.3-1.3Zm12.8-12.9 1-1A.9.9 0 0 1 20.3 5.3l-1 1a.9.9 0 1 1-1.3-1.3Z" />
     </svg>
+  )
+}
+
+function formatDealerDate(value: string) {
+  return new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+}
+
+function DealerDetailWorkspace({
+  dealerId,
+  busy,
+  error,
+  notice,
+  token,
+  runAction,
+  onChanged,
+  onBack,
+}: {
+  dealerId: string
+  busy: boolean
+  error: string
+  notice: string
+  token: string
+  runAction: (action: () => Promise<void>) => Promise<void>
+  onChanged: (message: string) => void
+  onBack: () => void
+}) {
+  const [dealer, setDealer] = useState<DealerDetail | null>(null)
+  const [loadError, setLoadError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    void api<DealerDetail>(`/api/admin/dealers/${encodeURIComponent(dealerId)}`, token)
+      .then((loaded) => {
+        if (!active) return
+        setDealer(loaded)
+        setLoadError('')
+      })
+      .catch((reason: unknown) => {
+        if (active) setLoadError(reason instanceof Error ? reason.message : 'Unable to load dealer')
+      })
+    return () => {
+      active = false
+    }
+  }, [dealerId, token])
+
+  const setEnabled = (enabled: boolean) => {
+    void runAction(async () => {
+      await api(`/api/admin/dealers/${encodeURIComponent(dealerId)}/${enabled ? 'enable' : 'disable'}`, token, {
+        method: 'POST',
+      })
+      const nextDealer = await api<DealerDetail>(`/api/admin/dealers/${encodeURIComponent(dealerId)}`, token)
+      setDealer(nextDealer)
+      onChanged(enabled ? 'Dealer enabled.' : 'Dealer disabled.')
+    })
+  }
+
+  if (loadError) {
+    return (
+      <>
+        <section className="welcome-row">
+          <div>
+            <p className="eyebrow">DEALER</p>
+            <h1>Dealer details</h1>
+          </div>
+          <button className="button quiet" type="button" onClick={onBack}>Back to catalog</button>
+        </section>
+        <div className="alert error" role="alert">{loadError}</div>
+      </>
+    )
+  }
+
+  if (!dealer) {
+    return <div className="center-state"><span className="spinner" />Loading dealer</div>
+  }
+
+  return (
+    <>
+      <section className="welcome-row">
+        <div>
+          <p className="eyebrow">DEALER</p>
+          <h1>{dealer.name}</h1>
+          <p className="muted">{dealer.active ? 'Review dealer details and assigned products.' : 'This dealer is disabled and cannot view the catalog.'}</p>
+        </div>
+        <button className="button quiet" type="button" onClick={onBack}>Back to catalog</button>
+      </section>
+
+      {error && <div className="alert error" role="alert">{error}</div>}
+      {notice && <div className="alert success" role="status">{notice}</div>}
+
+      <section className="panel profile-panel">
+        <div className="product-detail-toolbar">
+          <span className={`status-pill${dealer.active ? '' : ' archived'}`}>{dealer.active ? 'Active' : 'Disabled'}</span>
+          {dealer.active ? (
+            <button className="button danger-quiet" type="button" disabled={busy} onClick={() => setEnabled(false)}>Disable dealer</button>
+          ) : (
+            <button className="button primary" type="button" disabled={busy} onClick={() => setEnabled(true)}>Enable dealer</button>
+          )}
+        </div>
+        <div className="dealer-detail-grid">
+          <div className="dealer-detail-field"><span>Dealer name</span><strong>{dealer.name}</strong></div>
+          <div className="dealer-detail-field"><span>Dealer code</span><strong>{dealer.code}</strong></div>
+          <div className="dealer-detail-field"><span>Status</span><strong>{dealer.active ? 'Active' : 'Disabled'}</strong></div>
+          <div className="dealer-detail-field"><span>Created</span><strong>{formatDealerDate(dealer.createdAt)}</strong></div>
+          <div className="dealer-detail-field dealer-detail-wide"><span>Keycloak dealer_id</span><strong className="dealer-id">{dealer.id}</strong></div>
+          <div className="dealer-detail-field"><span>Assigned products</span><strong>{dealer.assignedProducts.length}</strong></div>
+        </div>
+      </section>
+
+      <section className="panel dealer-detail-products">
+        <div className="list-title">
+          <h3>Assigned products</h3>
+          <span className="count-badge">{dealer.assignedProducts.length}</span>
+        </div>
+        {dealer.assignedProducts.length === 0 ? (
+          <EmptyState title="No products assigned" detail="Assign products from the Assignments tab to give this dealer catalog access." />
+        ) : (
+          <div className="assignment-list">
+            {dealer.assignedProducts.map((product) => (
+              <article className="assignment-row" key={product.id}>
+                <div className="product-icon">
+                  {product.imageDataUrl ? <img src={product.imageDataUrl} alt="" /> : product.name.slice(0, 1).toUpperCase()}
+                </div>
+                <div className="product-info">
+                  <strong>{product.name}</strong>
+                  <span>{product.sku}{product.category ? ` · ${product.category}` : ''}</span>
+                  <span>Assigned {formatDealerDate(product.assignedAt)}</span>
+                </div>
+                <strong className="price">{formatPrice(product.finalPrice, product.currency)}</strong>
+                {!product.active && <span className="status-pill archived">Archived</span>}
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+    </>
   )
 }
 

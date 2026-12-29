@@ -4,6 +4,7 @@ export interface Principal {
   dealerId: string | null
   dealerName: string | null
   dealerCode: string | null
+  dealerActive: boolean | null
 }
 
 export interface AccountProfile {
@@ -112,6 +113,26 @@ export interface Dealer {
   code: string
   name: string
   active: boolean
+}
+
+export interface DealerAssignedProduct {
+  assignedAt: string
+  id: string
+  sku: string
+  name: string
+  category: string
+  price: string
+  currency: string
+  discountType: DiscountType
+  discountValue: string
+  finalPrice: string
+  imageDataUrl: string | null
+  active: boolean
+}
+
+export interface DealerDetail extends Dealer {
+  createdAt: string
+  assignedProducts: DealerAssignedProduct[]
 }
 
 export interface Assignment {

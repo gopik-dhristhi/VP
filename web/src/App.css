@@ -86,6 +86,16 @@ h3 { font-size:14px; letter-spacing:-.2px; margin-bottom:7px; }
 .list-title h3 { margin:0; }
 .count-badge { background:var(--chip); padding:3px 7px; border-radius:20px; color:var(--chip-ink); font-size:10px; font-weight:700; }
 .product-row,.dealer-row,.assignment-row { display:flex; align-items:center; gap:12px; padding:13px 0; border-bottom:1px solid var(--row-line); }
+.dealer-row-actions { display:flex; align-items:center; gap:8px; margin-left:auto; }
+.dealer-row-actions .status-pill { margin-left:0; }
+.dealer-row-button { flex:1; min-width:0; display:flex; align-items:center; gap:12px; border:0; background:transparent; text-align:left; cursor:pointer; padding:0; }
+.dealer-row-button:hover { background:var(--row-hover); }
+.dealer-detail-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.dealer-detail-field { display:grid; gap:4px; }
+.dealer-detail-field span { color:var(--muted); font-size:10px; font-weight:700; }
+.dealer-detail-field strong { color:var(--ink); font-size:13px; }
+.dealer-detail-wide { grid-column:1 / -1; }
+.dealer-detail-products { margin-top:18px; padding:22px 24px 25px; }
 .product-row:last-child,.dealer-row:last-child,.assignment-row:last-child { border-bottom:0; }
 .product-row-button { width:100%; min-width:0; max-width:100%; border:0; background:transparent; text-align:left; cursor:pointer; }
 .product-list { min-width:0; }
@@ -188,6 +198,10 @@ h3 { font-size:14px; letter-spacing:-.2px; margin-bottom:7px; }
   .catalog-placeholder { height:160px; }
   .assignment-row { flex-wrap:wrap; gap:9px; }
   .assignment-row .product-info { flex-basis:100%; }
+  .dealer-row { flex-wrap:wrap; }
+  .dealer-row-actions { width:100%; justify-content:flex-start; margin-left:47px; }
+  .dealer-detail-grid { grid-template-columns:1fr; }
+  .dealer-detail-products { padding:16px; }
   .assignment-product-row { flex-wrap:wrap; }
   .product-multiselect-menu { max-height:240px; }
   .login-card { padding:28px 23px; }

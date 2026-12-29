@@ -149,7 +149,7 @@ app.get('/api/me', async (request, reply) => {
           id: request.principal.dealerId,
         },
       },
-      select: { name: true, code: true },
+      select: { name: true, code: true, active: true },
     })
     : null
   return {
@@ -158,6 +158,7 @@ app.get('/api/me', async (request, reply) => {
     dealerId: request.principal.dealerId ?? null,
     dealerName: dealer?.name ?? null,
     dealerCode: dealer?.code ?? null,
+    dealerActive: dealer?.active ?? null,
   }
 })
 
@@ -366,6 +367,42 @@ app.get('/api/catalog', { preHandler: requireRole('dealer') }, async (request, r
 })
 
 const productIdParams = z.object({ id: z.string().min(1) })
+const dealerIdParams = z.object({ id: z.string().min(1) })
+const dealerSelect = { id: true, code: true, name: true, active: true } as const
+
+async function setDealerActive(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  active: boolean,
+) {
+  const params = dealerIdParams.safeParse(request.params)
+  if (!params.success) return reply.code(400).send({ error: 'Invalid dealer identifier' })
+  const tenant = tenantId(request)
+  const existing = await prisma.dealer.findUnique({
+    where: { tenantId_id: { tenantId: tenant, id: params.data.id } },
+    select: dealerSelect,
+  })
+  if (!existing) return reply.code(404).send({ error: 'Dealer not found' })
+  if (existing.active === active) return existing
+
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.dealer.update({
+      where: { tenantId_id: { tenantId: tenant, id: existing.id } },
+      data: { active },
+      select: dealerSelect,
+    })
+    await tx.auditEvent.create({
+      data: {
+        tenantId: tenant,
+        actorSub: actorSub(request),
+        action: active ? 'dealer.enabled' : 'dealer.disabled',
+        entityType: 'dealer',
+        entityId: updated.id,
+      },
+    })
+    return updated
+  })
+}
 
 async function loadTenantProduct(tenant: string, id: string) {
   return prisma.product.findUnique({
@@ -605,10 +642,73 @@ app.post('/api/admin/products/:id/unarchive', { preHandler: manufacturerOnly }, 
 
 app.get('/api/admin/dealers', { preHandler: manufacturerOnly }, async (request) => {
   return prisma.dealer.findMany({
-    where: { tenantId: tenantId(request), active: true },
+    where: { tenantId: tenantId(request) },
     orderBy: { name: 'asc' },
-    select: { id: true, code: true, name: true, active: true },
+    select: dealerSelect,
   })
+})
+
+app.get('/api/admin/dealers/:id', { preHandler: manufacturerOnly }, async (request, reply) => {
+  const params = dealerIdParams.safeParse(request.params)
+  if (!params.success) return reply.code(400).send({ error: 'Invalid dealer identifier' })
+  const dealer = await prisma.dealer.findUnique({
+    where: { tenantId_id: { tenantId: tenantId(request), id: params.data.id } },
+    select: {
+      ...dealerSelect,
+      createdAt: true,
+      assignments: {
+        orderBy: { product: { name: 'asc' } },
+        select: {
+          assignedAt: true,
+          product: {
+            select: {
+              id: true,
+              sku: true,
+              name: true,
+              category: true,
+              price: true,
+              currency: true,
+              discountType: true,
+              discountValue: true,
+              image: true,
+              imageMime: true,
+              active: true,
+            },
+          },
+        },
+      },
+    },
+  })
+  if (!dealer) return reply.code(404).send({ error: 'Dealer not found' })
+  return {
+    id: dealer.id,
+    code: dealer.code,
+    name: dealer.name,
+    active: dealer.active,
+    createdAt: dealer.createdAt.toISOString(),
+    assignedProducts: dealer.assignments.map(({ assignedAt, product }) => ({
+      assignedAt: assignedAt.toISOString(),
+      id: product.id,
+      sku: product.sku,
+      name: product.name,
+      category: product.category,
+      price: product.price.toFixed(2),
+      currency: product.currency,
+      discountType: product.discountType,
+      discountValue: product.discountValue.toFixed(2),
+      finalPrice: computeFinalPrice(product.price, product.discountType, product.discountValue),
+      imageDataUrl: toPictureDataUrl(product.image, product.imageMime),
+      active: product.active,
+    })),
+  }
+})
+
+app.post('/api/admin/dealers/:id/disable', { preHandler: manufacturerOnly }, async (request, reply) => {
+  return setDealerActive(request, reply, false)
+})
+
+app.post('/api/admin/dealers/:id/enable', { preHandler: manufacturerOnly }, async (request, reply) => {
+  return setDealerActive(request, reply, true)
 })
 
 app.get('/api/admin/assignments', { preHandler: manufacturerOnly }, async (request) => {
@@ -635,7 +735,7 @@ app.post('/api/admin/dealers', { preHandler: manufacturerOnly }, async (request,
           code: parsed.data.code,
           name: parsed.data.name,
         },
-        select: { id: true, code: true, name: true, active: true },
+        select: dealerSelect,
       })
       await tx.auditEvent.create({
         data: {

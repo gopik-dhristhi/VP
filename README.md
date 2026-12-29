@@ -5,9 +5,9 @@ A browser-based catalog MVP for manufacturers and their dealers.
 ## Version 1 behavior
 
 - Each manufacturer is a tenant with a single authorized manufacturer account.
-- A manufacturer creates dealer records, products, and dealer-product assignments. On **Assignments**, the manufacturer picks a dealer, opens the product dropdown, searches for products, ticks them to add, and can use **Select all** before saving. The right-hand list shows the products assigned to that dealer.
+- A manufacturer creates dealer records, products, and dealer-product assignments. On **Dealers**, the manufacturer can open a dealer to see its code, status, Keycloak dealer ID, created date, and assigned products, and can disable or enable the account. A disabled dealer cannot view the catalog. On **Assignments**, the manufacturer picks an enabled dealer, opens the product dropdown, searches for products, ticks them to add, and can use **Select all** before saving. The right-hand list shows the products assigned to that dealer.
 - A manufacturer can open a product, update its details, upload or change its image, set a percent or amount discount, and archive or unarchive it. Products are not deleted.
-- Product price is shared across dealers; only assigned products are returned to a dealer. Archived products stay hidden from dealers.
+- Product price is shared across dealers; only assigned products are returned to an enabled dealer. Archived products stay hidden from dealers. Disabled dealers cannot load the catalog.
 - Dealer catalog cards show the current manufacturer price. If a discount is set, the original price is shown struck through and the price after discount is shown beside it.
 - Uploaded product images appear on the manufacturer product list and in the dealer catalog. Products without an image keep the letter or placeholder fallback.
 - Dealer accounts are provisioned in Keycloak by the operator after the manufacturer creates the dealer record.
@@ -144,7 +144,8 @@ Dealer IDs are authorization context, not secrets. The API still checks that the
 - `GET /api/admin/products/:id`, `PUT /api/admin/products/:id`
 - `POST /api/admin/products/:id/image`, `DELETE /api/admin/products/:id/image`
 - `POST /api/admin/products/:id/archive`, `POST /api/admin/products/:id/unarchive`
-- `GET /api/admin/dealers`, `POST /api/admin/dealers`
+- `GET /api/admin/dealers`, `POST /api/admin/dealers`, `GET /api/admin/dealers/:id`
+- `POST /api/admin/dealers/:id/disable`, `POST /api/admin/dealers/:id/enable`
 - `GET /api/admin/assignments`, `POST /api/admin/assignments`, `PUT /api/admin/assignments`
 - `DELETE /api/admin/assignments/:dealerId/:productId`
 
