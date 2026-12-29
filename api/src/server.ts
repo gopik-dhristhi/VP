@@ -541,8 +541,10 @@ app.post('/api/admin/products/import', { preHandler: manufacturerOnly, bodyLimit
         audits.push({ tenantId: tenant, actorSub: actor, action, entityType: 'product', entityId })
       }
 
-      for (const change of plan.changes) {
-        const data = { ...productWriteData(change.input), active: change.active }
+      // Keep the file's row order when the list is sorted by most recent change.
+      const importedAt = Date.now()
+      for (const [index, change] of plan.changes.entries()) {
+        const data = { ...productWriteData(change.input), active: change.active, updatedAt: new Date(importedAt + plan.changes.length - index) }
         if (change.kind === 'create') {
           const created = await tx.product.create({ data: { tenantId: tenant, ...data }, select: { id: true } })
           audit('product.created', created.id)

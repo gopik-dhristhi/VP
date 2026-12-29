@@ -45,6 +45,7 @@ export interface Product extends CatalogProduct {
   discountValue: string
   finalPrice: string
   active: boolean
+  updatedAt: string
   hasImage: boolean
 }
 

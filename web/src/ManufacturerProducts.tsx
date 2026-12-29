@@ -96,7 +96,7 @@ export function ManufacturerProductPanel({
       if (!matchesFilter) return false
       if (!normalized) return true
       return `${product.name} ${product.sku} ${product.description} ${product.category} ${product.shortSummary}`.toLowerCase().includes(normalized)
-    })
+    }).sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))
   }, [filter, products, query])
 
   const productCreateReady = productDraftReady(draft)
