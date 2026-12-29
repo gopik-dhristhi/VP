@@ -64,7 +64,13 @@ Requirements: Node.js 22+, npm, and Docker.
    ./scripts/load-demo-catalog.sh --sku PMP-200 --name "Valve kit" --price 2500.00 --description "Spare valve kit"
    ```
 
-   After loading products, sign in as `m-admin` and assign them to `DLR-001` in the manufacturer portal. `dealer-user` sees a product only after that assignment. Pass `--assign` only if you want the script to assign the loaded products automatically.
+   After loading products, sign in as `m-admin` and assign them to `DLR-001` in the manufacturer portal. `dealer-user` sees a product only after that assignment.
+
+   To load the dummy products and assign them to `DLR-001` in one step:
+
+   ```sh
+   ./scripts/load-demo-catalog.sh --assign
+   ```
 
    The same commands are also available as `npm run db:bootstrap-logins` and `npm run db:load-demo-catalog`.
 
