@@ -6,6 +6,6 @@ export const authManager = new UserManager({
   redirect_uri: window.location.origin,
   post_logout_redirect_uri: window.location.origin,
   response_type: 'code',
-  scope: 'openid profile tenant-context',
+  scope: 'openid tenant-context',
   userStore: new WebStorageStateStore({ store: window.sessionStorage }),
 })
