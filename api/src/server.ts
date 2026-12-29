@@ -7,6 +7,7 @@ import { Prisma, PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 import { authenticate, requireRole } from './auth.js'
 import { dealerCatalogScope } from './access.js'
+import { registerOrderRoutes } from './order-routes.js'
 import { getKeycloakAccount, KeycloakAdminError, updateKeycloakAccount } from './keycloak-admin.js'
 import {
   detectProfilePictureMime,
@@ -357,6 +358,9 @@ app.get('/api/catalog', { preHandler: requireRole('dealer') }, async (request, r
     sku: product.sku,
     name: product.name,
     description: product.description,
+    unit: product.unit,
+    minOrderQty: product.minOrderQty,
+    gstPercent: product.gstPercent.toFixed(2),
     price: product.price.toFixed(2),
     currency: product.currency,
     discountType: product.discountType,
@@ -893,6 +897,8 @@ app.delete('/api/admin/assignments/:dealerId/:productId', { preHandler: manufact
 
   return reply.code(204).send()
 })
+
+registerOrderRoutes(app, prisma, manufacturerOnly)
 
 app.setErrorHandler((error, request, reply) => {
   if (error instanceof KeycloakAdminError) {

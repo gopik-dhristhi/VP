@@ -2,6 +2,10 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type
 import type { User } from 'oidc-client-ts'
 import { api, formatPrice, type AccountProfile, type Assignment, type CatalogProduct, type Dealer, type DealerDetail, type Principal, type Product } from './api'
 import { authManager } from './auth'
+import { CartPanel, ProductOrderControls } from './DealerCart'
+import { MAX_ORDER_LINES, readCart, summarizeCart, writeCart, type Cart } from './cart'
+import { OrdersPanel } from './Orders'
+import { useOrders } from './useOrders'
 import { ManufacturerProductPanel, ProductDetailWorkspace } from './ManufacturerProducts'
 import { FieldLabel, RequiredLegend } from './RequiredMark'
 import { applyTheme, getPreferredTheme, persistTheme, type Theme } from './theme'
@@ -366,12 +370,22 @@ function App() {
                 <EmptyState title="Dealer account disabled" detail="Your manufacturer has disabled this dealer account. Contact them to restore catalog access." />
               </section>
             ) : (
-              <DealerWorkspace products={dealerProducts} query={query} setQuery={setQuery} />
+              <DealerWorkspace
+                products={dealerProducts}
+                query={query}
+                setQuery={setQuery}
+                token={user.access_token}
+                cartKey={`dealer-cart:${principal.tenantId}:${principal.dealerId ?? ''}`}
+                dealerName={principal.dealerName ?? ''}
+                onRefreshCatalog={async () => {
+                  setDealerProducts(await api<CatalogProduct[]>('/api/catalog', user.access_token))
+                }}
+              />
             )}
           </>
         )}
       </main>
-      <footer className="footer">Catalog data is provided by your manufacturer. Prices shown are informational.</footer>
+      <footer className="footer">Catalog data is provided by your manufacturer. Orders are subject to manufacturer confirmation.</footer>
     </div>
   )
 }
@@ -397,7 +411,9 @@ function ManufacturerWorkspace({
   onOpenProduct: (productId: string) => void
   onOpenDealer: (dealerId: string) => void
 }) {
-  const [section, setSection] = useState<'products' | 'dealers' | 'assignments'>('products')
+  const [section, setSection] = useState<'products' | 'dealers' | 'assignments' | 'orders'>('products')
+  const { orders, loadError: ordersError, reload: reloadOrders } = useOrders('/api/admin/orders', token)
+  const newOrderCount = orders?.filter((order) => order.status === 'SUBMITTED').length ?? 0
   const [dealerFilter, setDealerFilter] = useState<'active' | 'disabled'>('active')
   const [assignmentDealerId, setAssignmentDealerId] = useState('')
   const [dealerName, setDealerName] = useState('')
@@ -536,7 +552,20 @@ function ManufacturerWorkspace({
           <TabButton active={section === 'products'} onClick={() => setSection('products')}>Products</TabButton>
           <TabButton active={section === 'dealers'} onClick={() => setSection('dealers')}>Dealers</TabButton>
           <TabButton active={section === 'assignments'} onClick={() => setSection('assignments')}>Assignments</TabButton>
+          <TabButton
+            active={section === 'orders'}
+            onClick={() => {
+              setSection('orders')
+              reloadOrders()
+            }}
+          >
+            {newOrderCount > 0 ? `Orders (${newOrderCount} new)` : 'Orders'}
+          </TabButton>
         </div>
+
+        {section === 'orders' && (
+          <OrdersPanel role="manufacturer" token={token} orders={orders} loadError={ordersError} onReload={reloadOrders} query={query} dealers={data.dealers} />
+        )}
 
         {section === 'products' && (
           <ManufacturerProductPanel
@@ -718,12 +747,64 @@ function DealerWorkspace({
   products,
   query,
   setQuery,
+  token,
+  cartKey,
+  dealerName,
+  onRefreshCatalog,
 }: {
   products: CatalogProduct[]
   query: string
   setQuery: (value: string) => void
+  token: string
+  cartKey: string
+  dealerName: string
+  onRefreshCatalog: () => Promise<void>
 }) {
+  type DealerSection = 'products' | 'cart' | 'orders'
   const visibleProducts = useMemo(() => filterProducts(products, query), [products, query])
+  const [section, setSection] = useState<DealerSection>('products')
+  const [cart, setCart] = useState<Cart>(() => readCart(cartKey))
+  const [placedOrderId, setPlacedOrderId] = useState<string | null>(null)
+  const [orderQuery, setOrderQuery] = useState('')
+  const { orders, loadError: ordersError, reload: reloadOrders } = useOrders('/api/orders', token)
+  const summary = useMemo(() => summarizeCart(cart, products), [cart, products])
+  const cartQuantities = useMemo(() => new Map(summary.lines.map((line) => [line.product.id, line.quantity])), [summary])
+
+  useEffect(() => {
+    writeCart(cartKey, cart)
+  }, [cartKey, cart])
+
+  const setQuantity = (productId: string, quantity: number) => {
+    setCart((current) => ({ ...current, [productId]: quantity }))
+  }
+
+  const removeFromCart = (productId: string) => {
+    setCart((current) => {
+      const next = { ...current }
+      delete next[productId]
+      return next
+    })
+  }
+
+  const openSection = (next: DealerSection) => {
+    setPlacedOrderId(null)
+    setSection(next)
+    if (next === 'orders') reloadOrders()
+    if (next === 'cart') void onRefreshCatalog().catch(() => undefined)
+  }
+
+  const blockedReason = (product: CatalogProduct) => {
+    if (summary.lines.length >= MAX_ORDER_LINES) return `An order can contain at most ${MAX_ORDER_LINES} products.`
+    if (summary.lines.length > 0 && product.currency !== summary.currency) return `Your cart uses ${summary.currency}. Order this product separately.`
+    return ''
+  }
+
+  const heading = {
+    products: ['Your assigned products', 'Prices are set by your manufacturer.'],
+    cart: ['Your cart', 'Review quantities and delivery details before placing your order.'],
+    orders: ['My orders', 'Track the orders you have placed with your manufacturer.'],
+  }[section]
+
   return (
     <>
       <section className="stat-grid dealer-stats">
@@ -732,13 +813,59 @@ function DealerWorkspace({
       </section>
       <section className="panel">
         <div className="panel-heading dealer-panel-heading">
-          <div><h2>Your assigned products</h2><p className="muted">Prices are set by your manufacturer.</p></div>
-          <label className="search-box"><span className="visually-hidden">Search products</span><span aria-hidden="true">⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products..." /></label>
+          <div><h2>{heading[0]}</h2><p className="muted">{heading[1]}</p></div>
+          {section === 'products' && (
+            <label className="search-box"><span className="visually-hidden">Search products</span><span aria-hidden="true">⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products..." /></label>
+          )}
+          {section === 'orders' && (
+            <label className="search-box"><span className="visually-hidden">Search orders</span><span aria-hidden="true">⌕</span><input value={orderQuery} onChange={(event) => setOrderQuery(event.target.value)} placeholder="Search orders..." /></label>
+          )}
         </div>
-        {visibleProducts.length === 0 ? (
+        <div className="tabs" role="tablist" aria-label="Dealer workspace">
+          <TabButton active={section === 'products'} onClick={() => openSection('products')}>Products</TabButton>
+          <TabButton active={section === 'cart'} onClick={() => openSection('cart')}>
+            {summary.lines.length > 0 ? `Cart (${summary.lines.length})` : 'Cart'}
+          </TabButton>
+          <TabButton active={section === 'orders'} onClick={() => openSection('orders')}>My Orders</TabButton>
+        </div>
+
+        {section === 'cart' && (
+          <CartPanel
+            summary={summary}
+            token={token}
+            dealerName={dealerName}
+            onQuantity={setQuantity}
+            onRemove={removeFromCart}
+            onClearUnavailable={() => setCart(Object.fromEntries(summary.lines.map((line) => [line.product.id, line.quantity])))}
+            onBrowse={() => openSection('products')}
+            onRefreshCatalog={onRefreshCatalog}
+            onPlaced={(order) => {
+              setCart({})
+              reloadOrders()
+              setPlacedOrderId(order.id)
+              setSection('orders')
+              window.scrollTo({ top: 0 })
+            }}
+          />
+        )}
+
+        {section === 'orders' && (
+          <OrdersPanel
+            key={placedOrderId ?? 'list'}
+            role="dealer"
+            token={token}
+            orders={orders}
+            loadError={ordersError}
+            onReload={reloadOrders}
+            query={orderQuery}
+            placedOrderId={placedOrderId}
+          />
+        )}
+
+        {section !== 'products' ? null : visibleProducts.length === 0 ? (
           <EmptyState title={products.length ? 'No matching products' : 'Your catalog is empty'} detail={products.length ? 'Try another product name or code.' : 'Your manufacturer has not assigned products to your dealer account yet.'} />
         ) : (
-          <div className="dealer-product-grid">
+          <div className="dealer-product-grid dealer-order-grid">
             {visibleProducts.map((product) => (
               <article className="dealer-product-card" key={product.id}>
                 <div className="catalog-placeholder">
@@ -757,6 +884,13 @@ function DealerWorkspace({
                       <strong>{formatPrice(product.finalPrice, product.currency)}</strong>
                     </div>
                   </div>
+                  <ProductOrderControls
+                    product={product}
+                    inCart={cartQuantities.get(product.id)}
+                    blockedReason={blockedReason(product)}
+                    onAdd={(quantity) => setQuantity(product.id, quantity)}
+                    onViewCart={() => openSection('cart')}
+                  />
                 </div>
               </article>
             ))}
@@ -996,6 +1130,7 @@ function DealerDetailWorkspace({
 }) {
   const [dealer, setDealer] = useState<DealerDetail | null>(null)
   const [loadError, setLoadError] = useState('')
+  const { orders, loadError: ordersError, reload: reloadOrders } = useOrders(`/api/admin/orders?dealerId=${encodeURIComponent(dealerId)}`, token)
 
   useEffect(() => {
     let active = true
@@ -1101,6 +1236,14 @@ function DealerDetailWorkspace({
             ))}
           </div>
         )}
+      </section>
+
+      <section className="panel dealer-detail-products dealer-order-history">
+        <div className="list-title">
+          <h3>Order history</h3>
+          <span className="count-badge">{orders?.length ?? 0}</span>
+        </div>
+        <OrdersPanel role="manufacturer" token={token} orders={orders} loadError={ordersError} onReload={reloadOrders} />
       </section>
     </>
   )
