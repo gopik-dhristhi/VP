@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type OrderSummary } from './api'
 
-export function useOrders(path: string, token: string) {
+export function useOrders(path: string, token: string | null) {
   const [orders, setOrders] = useState<OrderSummary[] | null>(null)
   const [loadError, setLoadError] = useState('')
   const latest = useRef(0)
 
   const reload = useCallback(() => {
+    if (!token) return
     const request = ++latest.current
     void api<OrderSummary[]>(path, token)
       .then((loaded) => {

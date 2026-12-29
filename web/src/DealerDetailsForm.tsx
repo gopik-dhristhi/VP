@@ -14,16 +14,16 @@ export function DealerDetailsFields({
   return (
     <>
       {detailSections.map((section) => (
-        <fieldset className="details-section" key={section.title} disabled={disabled}>
+        <fieldset className="form-section details-section" key={section.title} disabled={disabled}>
           <legend>{section.title}</legend>
-          <div className="details-grid">
+          <div className="form-grid">
             {section.fields.map((field) => {
               const value = details[field.key]
               const required = Boolean(field.required)
               const error = detailFieldError(field.key, value)
               const update = (next: string) => onChange({ ...details, [field.key]: next })
               return (
-                <label key={field.key} className={field.wide ? 'details-wide' : undefined}>
+                <label key={field.key} className={field.wide ? 'span-2' : undefined}>
                   <FieldLabel required={required}>{field.label}</FieldLabel>
                   {field.multiline ? (
                     <textarea value={value} onChange={(event) => update(event.target.value)} rows={2} maxLength={field.max} placeholder={field.placeholder} required={required} />

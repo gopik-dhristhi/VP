@@ -1,15 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, formatPrice, type Dealer, type OrderDetail, type OrderStatus, type OrderSummary } from './api'
 import { formatOrderDate, formatQuantity, orderProgress, orderStatusHints, orderStatusLabels, orderStatuses } from './cart'
 import { formatDay } from './dealerDetails'
 import { FieldLabel } from './RequiredMark'
+import { EmptyState, Icon, LoadingState } from './ui'
 
 function message(reason: unknown, fallback: string) {
   return reason instanceof Error ? reason.message : fallback
-}
-
-function OrderEmpty({ title, detail }: { title: string; detail: string }) {
-  return <div className="empty-state"><div className="empty-icon">-</div><strong>{title}</strong><p>{detail}</p></div>
 }
 
 function OrderStatusPill({ status }: { status: OrderStatus }) {
@@ -53,6 +50,7 @@ export function OrdersPanel({
   loadError,
   onReload,
   query = '',
+  toolbar,
   dealers,
   placedOrderId = null,
 }: {
@@ -62,6 +60,7 @@ export function OrdersPanel({
   loadError: string
   onReload: () => void
   query?: string
+  toolbar?: ReactNode
   dealers?: Dealer[]
   placedOrderId?: string | null
 }) {
@@ -108,6 +107,7 @@ export function OrdersPanel({
   return (
     <div className="orders-panel">
       {loadError && <div className="alert error" role="alert">{loadError}</div>}
+      {toolbar && <div className="toolbar">{toolbar}</div>}
       <div className="order-filters stack-form">
         <label><FieldLabel>Status</FieldLabel>
           <select value={status} onChange={(event) => setStatus(event.target.value as OrderStatus | '')}>
@@ -134,16 +134,17 @@ export function OrdersPanel({
       </div>
 
       {orders === null ? (
-        loadError ? null : <div className="orders-loading"><span className="spinner" />Loading orders</div>
+        loadError ? null : <LoadingState label="Loading orders" />
       ) : visible.length === 0 ? (
-        <OrderEmpty
+        <EmptyState
+          icon={orders.length ? 'search' : 'orders'}
           title={orders.length ? 'No matching orders' : 'No orders yet'}
           detail={orders.length
             ? 'Try changing the filters or search.'
             : role === 'dealer' ? 'Orders you place will appear here.' : 'Orders placed by dealers will appear here.'}
         />
       ) : (
-        <div className="order-list">
+        <div className="card list-card order-list">
           {visible.map((order) => (
             <button className="order-row" type="button" key={order.id} onClick={() => setSelectedId(order.id)}>
               <span className="product-info">
@@ -155,6 +156,7 @@ export function OrdersPanel({
               </span>
               <strong className="price">{formatPrice(order.total, order.currency)}</strong>
               <OrderStatusPill status={order.status} />
+              <span className="order-row-go"><Icon name="right" size={16} /></span>
             </button>
           ))}
         </div>
@@ -177,7 +179,7 @@ function OrderProgress({ order }: { order: OrderDetail }) {
           : index < current || order.status === 'DELIVERED' ? 'done' : index === current ? 'current' : 'upcoming'
         return (
           <li key={step} className={`order-step order-step-${state}`} aria-current={step === order.status ? 'step' : undefined}>
-            <span className="order-step-dot" aria-hidden="true">{state === 'done' ? '✓' : state === 'stopped' ? '×' : index + 1}</span>
+            <span className="order-step-dot" aria-hidden="true">{state === 'done' ? <Icon name="check" size={14} /> : state === 'stopped' ? <Icon name="close" size={14} /> : index + 1}</span>
             <div className="order-step-text">
               <strong>{orderStatusLabels[step]}</strong>
               {event ? (
@@ -257,18 +259,16 @@ function OrderDetailView({
 
   return (
     <div className="orders-panel">
-      <div className="product-detail-toolbar">
-        <button className="button quiet" type="button" onClick={onBack}>Back to orders</button>
-      </div>
+      <button className="back-link order-back" type="button" onClick={onBack}><Icon name="back" size={16} />Back to orders</button>
       {error && <div className="alert error" role="alert">{error}</div>}
       {notice && <div className="alert success" role="status">{notice}</div>}
       {!order ? (
-        error ? null : <div className="orders-loading"><span className="spinner" />Loading order</div>
+        error ? null : <LoadingState label="Loading order" />
       ) : (
         <>
           <div className="order-detail-header">
             <div>
-              <h3>{order.orderNumber}</h3>
+              <div className="list-title"><h2>{order.orderNumber}</h2><OrderStatusPill status={order.status} /></div>
               <p className="muted">Placed {formatOrderDate(order.createdAt)}</p>
               <p className="order-status-hint">{orderStatusHints[order.status][role]}</p>
             </div>
@@ -295,7 +295,7 @@ function OrderDetailView({
 
           {prompt && (
             <form
-              className="form-card stack-form order-prompt"
+              className="card stack-form order-card order-prompt"
               onSubmit={(event) => {
                 event.preventDefault()
                 if (prompt === 'reject') void update('status', { status: 'REJECTED', reason }, 'Order rejected.')
@@ -316,16 +316,16 @@ function OrderDetailView({
           )}
 
           <div className="order-detail-layout">
-            <div className="list-card">
-              <div className="list-title"><h3>Items</h3><span className="count-badge">{order.items.length}</span></div>
+            <div className="card order-card">
+              <div className="list-title"><h2>Items</h2><span className="count-badge">{order.items.length}</span></div>
               {order.items.map((item) => (
                 <article className="order-item" key={item.productId}>
                   <div className="product-info">
                     <strong>{item.name}</strong>
-                    <span>{item.sku}{item.hsnCode ? ` · HSN ${item.hsnCode}` : ''}</span>
+                    <span><span className="sku">{item.sku}</span>{item.hsnCode ? ` · HSN ${item.hsnCode}` : ''}</span>
                     <span>
                       {formatQuantity(item.quantity, item.unit)} × {formatPrice(item.unitPrice, order.currency)}
-                      {item.discountType !== 'NONE' && <> <s>{formatPrice(item.listPrice, order.currency)}</s></>}
+                      {item.discountType !== 'NONE' && <> <s className="original-price">{formatPrice(item.listPrice, order.currency)}</s></>}
                       {` · GST ${Number(item.gstPercent)}% (${formatPrice(item.taxAmount, order.currency)})`}
                     </span>
                   </div>
@@ -336,8 +336,8 @@ function OrderDetailView({
             </div>
 
             <div className="order-side">
-              <div className="form-card order-info">
-                <h3>Delivery</h3>
+              <div className="card order-card order-info">
+                <h2>Delivery</h2>
                 <dl>
                   {role === 'manufacturer' && <div><dt>Dealer</dt><dd>{order.dealer.name} ({order.dealer.code})</dd></div>}
                   {([

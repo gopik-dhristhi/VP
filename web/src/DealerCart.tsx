@@ -5,6 +5,7 @@ import { detailsValid, emptyDealerDetails, todayIso } from './dealerDetails'
 import { clampQuantity, formatQuantity, MAX_ORDER_QUANTITY, minQuantity, newRequestKey, type CartSummary } from './cart'
 import { OrderTotals } from './Orders'
 import { FieldLabel, RequiredLegend } from './RequiredMark'
+import { EmptyState, ProductThumb } from './ui'
 
 export function QuantityInput({
   product,
@@ -191,12 +192,12 @@ export function CartPanel({
       <div className="orders-panel">
         {error && <div className="alert error" role="alert">{error}</div>}
         {unavailableNotice}
-        <div className="empty-state">
-          <div className="empty-icon">-</div>
-          <strong>Your cart is empty</strong>
-          <p>Add products from your catalog to place an order.</p>
-          <button className="button primary cart-browse" type="button" onClick={onBrowse}>Browse products</button>
-        </div>
+        <EmptyState
+          icon="cart"
+          title="Your cart is empty"
+          detail="Add products from your catalog to place an order."
+          action={<button className="button primary" type="button" onClick={onBrowse}>Browse products</button>}
+        />
       </div>
     )
   }
@@ -207,38 +208,38 @@ export function CartPanel({
       {unavailableNotice}
       {summary.mixedCurrency && <div className="alert error" role="alert">All products in an order must use the same currency. Remove products with a different currency.</div>}
       <div className="order-detail-layout checkout-layout">
-        <div className="list-card">
-          <div className="list-title"><h3>Cart items</h3><span className="count-badge">{summary.lines.length}</span></div>
+        <div className="card order-card">
+          <div className="list-title"><h2>Cart items</h2><span className="count-badge">{summary.lines.length}</span></div>
           {summary.lines.map(({ product, quantity, lineTotal, taxAmount }) => (
             <article className="cart-item" key={product.id}>
-              <div className="product-icon">
-                {product.imageDataUrl ? <img src={product.imageDataUrl} alt="" /> : product.name.slice(0, 1).toUpperCase()}
-              </div>
+              <ProductThumb name={product.name} imageDataUrl={product.imageDataUrl} />
               <div className="product-info">
                 <strong>{product.name}</strong>
                 <span>
-                  {product.sku} · {formatPrice(product.finalPrice, product.currency)}{product.unit ? ` / ${product.unit}` : ''}
+                  <span className="sku">{product.sku}</span> · {formatPrice(product.finalPrice, product.currency)}{product.unit ? ` / ${product.unit}` : ''}
                   {minQuantity(product) > 1 ? ` · Min. ${minQuantity(product)}` : ''}
                 </span>
                 <span>GST {Number(product.gstPercent)}% ({formatPrice(taxAmount, product.currency)})</span>
               </div>
-              <QuantityInput product={product} value={quantity} disabled={busy} onChange={(next) => onQuantity(product.id, next)} />
               <strong className="price cart-line-total">{formatPrice(lineTotal, product.currency)}</strong>
-              <button className="button danger-quiet" type="button" disabled={busy} aria-label={`Remove ${product.name} from cart`} onClick={() => onRemove(product.id)}>Remove</button>
+              <div className="cart-item-actions">
+                <QuantityInput product={product} value={quantity} disabled={busy} onChange={(next) => onQuantity(product.id, next)} />
+                <button className="button danger-quiet small" type="button" disabled={busy} aria-label={`Remove ${product.name} from cart`} onClick={() => onRemove(product.id)}>Remove</button>
+              </div>
             </article>
           ))}
           {!summary.mixedCurrency && <OrderTotals {...summary} />}
           <p className="muted cart-tax-note">GST is added to the catalog price. Your manufacturer confirms the order after you place it.</p>
         </div>
 
-        <form className="form-card" onSubmit={(event) => void placeOrder(event)}>
-          <h3>Delivery details</h3>
+        <form className="card order-card checkout-form" onSubmit={(event) => void placeOrder(event)}>
+          <h2>Delivery details</h2>
           <RequiredLegend />
           <div className="stack-form">
             <DealerDetailsFields details={details} onChange={setEdited} disabled={busy || saved === null} />
-            <fieldset className="details-section" disabled={busy}>
+            <fieldset className="form-section details-section" disabled={busy}>
               <legend>Order information</legend>
-              <div className="details-grid">
+              <div className="form-grid">
                 <label><FieldLabel>Purchase order number</FieldLabel>
                   <input value={purchaseOrderNo} onChange={(event) => setPurchaseOrderNo(event.target.value)} maxLength={80} />
                 </label>
@@ -246,7 +247,7 @@ export function CartPanel({
                   <input type="date" value={requestedDeliveryDate} min={todayIso()} onChange={(event) => setRequestedDeliveryDate(event.target.value)} />
                   {!dateValid && <span className="field-error">Choose today or a later date.</span>}
                 </label>
-                <label className="details-wide"><FieldLabel>Note</FieldLabel>
+                <label className="span-2"><FieldLabel>Note</FieldLabel>
                   <textarea value={note} onChange={(event) => setNote(event.target.value)} rows={2} maxLength={1000} />
                 </label>
               </div>

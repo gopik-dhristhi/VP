@@ -6,16 +6,17 @@ A browser-based catalog MVP for manufacturers and their dealers.
 
 - Each manufacturer is a tenant with a single authorized manufacturer account.
 - A manufacturer creates dealer records, products, and dealer-product assignments. On **Dealers**, the manufacturer can open a dealer to see its code, status, Keycloak dealer ID, created date, and assigned products, and can disable or enable the account. A disabled dealer cannot view the catalog. On **Assignments**, the manufacturer picks an enabled dealer, opens the product dropdown, searches for products, ticks them to add, and can use **Select all** before saving. The right-hand list shows the products assigned to that dealer.
+- The manufacturer workspace uses a sidebar for **Products**, **Dealers**, **Assignments**, and **Orders**. Use **Add product** or **Add dealer** to open the create form.
 - A manufacturer can open a product, update its details, upload or change its image, set a percent or amount discount, and archive or unarchive it. Products are not deleted.
 - Product price is shared across dealers; only assigned products are returned to an enabled dealer. Archived products stay hidden from dealers. Disabled dealers cannot load the catalog.
 - Dealer catalog cards show the current manufacturer price. If a discount is set, the original price is shown struck through and the price after discount is shown beside it.
 - Uploaded product images appear on the manufacturer product list and in the dealer catalog. Products without an image keep the letter or placeholder fallback.
 - Dealer accounts are provisioned in Keycloak by the operator after the manufacturer creates the dealer record.
 - Keycloak authenticates users; the API verifies access tokens and enforces roles, tenant ownership, and dealer assignments.
-- Signed-in users can update their own name, nickname, email, and profile picture from **My Profile**. Username cannot be changed. After login, the header shows `Welcome` with the nickname when one is saved, otherwise the username.
-- The catalog supports light and dark mode. The theme switch is available on the sign-in page and in the signed-in header, and the chosen theme is remembered in the browser.
+- Signed-in users can update their own name, nickname, email, and profile picture from **My Profile**. Username cannot be changed. After login, the area under the Dealer Catalog name shows `Welcome` with the nickname when one is saved, otherwise the username.
+- The catalog supports light and dark mode. The theme switch is available on the sign-in page, in the manufacturer sidebar, and in the dealer header, and the chosen theme is remembered in the browser.
 - Dealers can add assigned products to a cart and place an order. Checkout collects the ship-to name, contact person, phone numbers, email, shipping address, delivery instructions, GSTIN, and billing address, and saves them on the order. These fields are prefilled from the dealer's previous order. An optional purchase-order number, requested delivery date, and note can be added. Quantities respect each product's minimum order quantity. GST is added to the discounted price. The API recalculates prices and stores a snapshot of each item on the order. Dealers can track orders under **My Orders** and cancel an order while it is still submitted.
-- The manufacturer reviews orders on the **Orders** tab, filters them by status, dealer, and date, and accepts or rejects them. Accepted orders move from Confirmed to Dispatched to Delivered. Each dealer's detail page also shows its order history.
+- The manufacturer reviews orders on the **Orders** page in the sidebar, filters them by status, dealer, and date, and accepts or rejects them. Accepted orders move from Confirmed to Dispatched to Delivered. Each dealer's detail page also shows its order history.
 - The dealer portal is online-only. Quotations, mobile/offline access, variants, and configurable attributes are not implemented yet.
 
 ## Stack
