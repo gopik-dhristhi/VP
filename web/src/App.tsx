@@ -3,6 +3,7 @@ import type { User } from 'oidc-client-ts'
 import { api, formatPrice, type AccountProfile, type Assignment, type CatalogProduct, type Dealer, type Principal, type Product } from './api'
 import { authManager } from './auth'
 import { ManufacturerProductPanel, ProductDetailWorkspace } from './ManufacturerProducts'
+import { applyTheme, getPreferredTheme, persistTheme, type Theme } from './theme'
 import './App.css'
 
 const PROFILE_PICTURE_MAX_BYTES = 1_000_000
@@ -29,6 +30,17 @@ function App() {
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null)
   const initializationRef = useRef<Promise<User | null> | null>(null)
   const accountMenuRef = useRef<HTMLDetailsElement>(null)
+  const [theme, setTheme] = useState<Theme>(() => getPreferredTheme())
+
+  useEffect(() => {
+    applyTheme(theme)
+  }, [theme])
+
+  const toggleTheme = () => {
+    const nextTheme = theme === 'dark' ? 'light' : 'dark'
+    persistTheme(nextTheme)
+    setTheme(nextTheme)
+  }
 
   useEffect(() => {
     let active = true
@@ -116,12 +128,19 @@ function App() {
   }
 
   if (loading) {
-    return <main className="center-state"><span className="spinner" />Loading Dealer Catalog</main>
+    return (
+      <main className="center-state">
+        <div className="center-theme"><ThemeToggle theme={theme} onToggle={toggleTheme} /></div>
+        <span className="spinner" />
+        Loading Dealer Catalog
+      </main>
+    )
   }
 
   if (!user) {
     return (
       <main className="login-page">
+        <div className="login-theme"><ThemeToggle theme={theme} onToggle={toggleTheme} /></div>
         <div className="login-card">
           <div className="brand-mark">DC</div>
           <p className="eyebrow">DEALER CATALOG</p>
@@ -136,7 +155,12 @@ function App() {
   }
 
   if (!principal) {
-    return <main className="center-state"><div className="alert error">{error || 'Account access is not configured.'}</div></main>
+    return (
+      <main className="center-state">
+        <div className="center-theme"><ThemeToggle theme={theme} onToggle={toggleTheme} /></div>
+        <div className="alert error">{error || 'Account access is not configured.'}</div>
+      </main>
+    )
   }
 
   const username = profile?.username.trim()
@@ -171,6 +195,8 @@ function App() {
             <span className="brand-welcome">Welcome {welcomeName}</span>
           </span>
         </a>
+        <div className="topbar-actions">
+        <ThemeToggle theme={theme} onToggle={toggleTheme} />
         <details className="account-menu" ref={accountMenuRef}>
           <summary
             className="account-menu-trigger"
@@ -220,6 +246,7 @@ function App() {
             </button>
           </div>
         </details>
+        </div>
       </header>
 
       <main className="workspace">
@@ -687,6 +714,37 @@ function ProfileWorkspace({
         </form>
       </section>
     </>
+  )
+}
+
+function ThemeToggle({ theme, onToggle }: { theme: Theme; onToggle: () => void }) {
+  const nextTheme = theme === 'dark' ? 'light' : 'dark'
+  return (
+    <button
+      className="theme-toggle"
+      type="button"
+      onClick={onToggle}
+      aria-label={`Switch to ${nextTheme} mode`}
+      title={`Switch to ${nextTheme} mode`}
+    >
+      {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+    </button>
+  )
+}
+
+function MoonIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+      <path fill="currentColor" d="M16.4 13.3A7.1 7.1 0 0 1 10.6 4a7.6 7.6 0 1 0 9.4 10.2 7.1 7.1 0 0 1-3.6-.9Z" />
+    </svg>
+  )
+}
+
+function SunIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+      <path fill="currentColor" d="M12 8.2a3.8 3.8 0 1 1 0 7.6 3.8 3.8 0 0 1 0-7.6Zm0-5.4c.5 0 .9.4.9.9v1.4a.9.9 0 1 1-1.8 0V3.7c0-.5.4-.9.9-.9Zm0 16.3c.5 0 .9.4.9.9v1.4a.9.9 0 1 1-1.8 0v-1.4c0-.5.4-.9.9-.9ZM3.7 11.1h1.4a.9.9 0 1 1 0 1.8H3.7a.9.9 0 1 1 0-1.8Zm16.3 0h1.4a.9.9 0 1 1 0 1.8H20a.9.9 0 1 1 0-1.8ZM6.1 5.2l1 1a.9.9 0 0 1-1.3 1.3l-1-1A.9.9 0 0 1 6.1 5.2Zm12.9 12.8 1 1a.9.9 0 1 1-1.3 1.3l-1-1a.9.9 0 0 1 1.3-1.3ZM5.2 17.9l1-1a.9.9 0 1 1 1.3 1.3l-1 1a.9.9 0 1 1-1.3-1.3Zm12.8-12.9 1-1A.9.9 0 0 1 20.3 5.3l-1 1a.9.9 0 1 1-1.3-1.3Z" />
+    </svg>
   )
 }
 

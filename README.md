@@ -13,6 +13,7 @@ A browser-based catalog MVP for manufacturers and their dealers.
 - Dealer accounts are provisioned in Keycloak by the operator after the manufacturer creates the dealer record.
 - Keycloak authenticates users; the API verifies access tokens and enforces roles, tenant ownership, and dealer assignments.
 - Signed-in users can update their own name, nickname, email, and profile picture from **My Profile**. Username cannot be changed. After login, the header shows `Welcome` with the nickname when one is saved, otherwise the username.
+- The catalog supports light and dark mode. The theme switch is available on the sign-in page and in the signed-in header, and the chosen theme is remembered in the browser.
 - The dealer portal is online-only and view-only. Orders, quotations, mobile/offline access, variants, and configurable attributes are not implemented yet.
 
 ## Stack
@@ -84,7 +85,7 @@ Requirements: Node.js 22+, npm, and Docker.
    npm run dev
    ```
 
-   Open <http://localhost:5173> and sign in through Keycloak as `m-admin` to manage products and assignments, or as `dealer-user` to view assigned products. Use **My Profile** in the account menu to change your name, nickname, email, or profile picture. Username stays read-only.
+   Open <http://localhost:5173> and sign in through Keycloak as `m-admin` to manage products and assignments, or as `dealer-user` to view assigned products. Use **My Profile** in the account menu to change your name, nickname, email, or profile picture. Username stays read-only. Use the theme switch to change between light and dark mode.
 
 After pulling schema changes, run `npm run db:push` so the `UserProfile` table exists. Profile name and email updates are written to Keycloak and stored in PostgreSQL. Profile pictures are stored in PostgreSQL. The API uses the local Keycloak admin credentials in `api/.env` to keep the signed-in user's Keycloak account in sync.
 
