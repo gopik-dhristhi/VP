@@ -63,6 +63,7 @@ h3 { font-size:14px; letter-spacing:-.2px; margin-bottom:7px; }
 .stack-form { display:grid; gap:12px; }
 .stack-form label { display:grid; gap:6px; color:#576478; font-size:10px; font-weight:700; }
 .stack-form input,.stack-form textarea,.stack-form select { width:100%; border:1px solid #e1e6ee; border-radius:8px; background:white; outline:none; padding:10px 11px; color:#28354b; font-size:11px; font-weight:400; }
+.stack-form input.visually-hidden { width:1px; height:1px; padding:0; border:0; }
 .stack-form input:disabled { color:#6b7688; background:#f4f6fa; cursor:not-allowed; }
 .stack-form textarea { resize:vertical; }
 .stack-form input:focus,.stack-form textarea:focus,.stack-form select:focus { border-color:#8ba5f7; box-shadow:0 0 0 3px #3867e817; }
@@ -80,7 +81,8 @@ h3 { font-size:14px; letter-spacing:-.2px; margin-bottom:7px; }
 .count-badge { background:#f0f3f8; padding:3px 7px; border-radius:20px; color:#657287; font-size:10px; font-weight:700; }
 .product-row,.dealer-row,.assignment-row { display:flex; align-items:center; gap:12px; padding:13px 0; border-bottom:1px solid #eff1f5; }
 .product-row:last-child,.dealer-row:last-child,.assignment-row:last-child { border-bottom:0; }
-.product-row-button { width:100%; border:0; background:transparent; text-align:left; cursor:pointer; }
+.product-row-button { width:100%; min-width:0; max-width:100%; border:0; background:transparent; text-align:left; cursor:pointer; }
+.product-list { min-width:0; }
 .product-row-button:hover { background:#f8faff; }
 .product-row-meta { display:grid; justify-items:end; gap:4px; }
 .product-row-meta span { color:#8994a5; font-size:10px; }
@@ -89,11 +91,11 @@ h3 { font-size:14px; letter-spacing:-.2px; margin-bottom:7px; }
 .product-form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .product-image-card { display:flex; align-items:center; gap:14px; padding:12px; border:1px solid var(--line); border-radius:10px; background:#fbfcfe; }
 .product-image-preview { width:88px; height:88px; flex:0 0 auto; display:grid; place-items:center; overflow:hidden; border-radius:12px; background:#eef2ff; color:#8a95a7; font-size:10px; font-weight:700; }
-.product-image-preview img { width:100%; height:100%; object-fit:cover; display:block; }
+.product-image-preview img { width:100%; height:100%; max-width:100%; max-height:100%; min-width:0; min-height:0; object-fit:cover; display:block; }
 .product-detail-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
 .product-form { max-width:760px; }
-.product-icon,.avatar { flex:0 0 auto; width:35px; height:35px; display:grid; place-items:center; overflow:hidden; border-radius:10px; color:#496bd3; background:#eff3ff; font-size:11px; font-weight:800; }
-.product-icon img { width:100%; height:100%; object-fit:cover; display:block; }
+.product-icon,.avatar { flex:0 0 auto; width:35px; height:35px; min-width:35px; min-height:35px; display:grid; place-items:center; overflow:hidden; border-radius:10px; color:#496bd3; background:#eff3ff; font-size:11px; font-weight:800; }
+.product-icon img { width:100%; height:100%; max-width:100%; max-height:100%; min-width:0; min-height:0; object-fit:cover; display:block; }
 .avatar { border-radius:50%; color:#32755a; background:#e9f8f0; }
 .product-info { min-width:0; display:grid; gap:3px; flex:1; }
 .product-info strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; color:#29364b; }
@@ -114,8 +116,8 @@ h3 { font-size:14px; letter-spacing:-.2px; margin-bottom:7px; }
 .dealer-panel-heading { padding-bottom:21px; }
 .dealer-product-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:15px; padding:0 24px 25px; }
 .dealer-product-card { overflow:hidden; border:1px solid var(--line); border-radius:12px; }
-.catalog-placeholder { height:135px; display:grid; place-items:center; overflow:hidden; background:linear-gradient(140deg,#f3f6fc,#e8eef9); color:#a5afc0; font-size:10px; font-weight:700; letter-spacing:1.5px; }
-.catalog-placeholder img { width:100%; height:100%; object-fit:cover; display:block; }
+.catalog-placeholder { height:180px; display:grid; place-items:center; overflow:hidden; padding:12px; background:#f7f9fc; color:#a5afc0; font-size:10px; font-weight:700; letter-spacing:1.5px; }
+.catalog-placeholder img { width:100%; height:100%; max-width:100%; max-height:100%; min-width:0; min-height:0; object-fit:contain; object-position:center; display:block; }
 .dealer-product-body { padding:15px; }
 .sku-label { color:#7082aa; font-size:9px; font-weight:700; letter-spacing:.6px; }
 .dealer-product-body h3 { margin:6px 0; font-size:13px; }
@@ -158,7 +160,7 @@ h3 { font-size:14px; letter-spacing:-.2px; margin-bottom:7px; }
   .management-layout,.assignment-layout { padding:15px 13px 17px; gap:13px; }
   .form-card,.list-card { padding:15px; }
   .dealer-product-grid { grid-template-columns:1fr; padding:0 14px 17px; }
-  .catalog-placeholder { height:115px; }
+  .catalog-placeholder { height:160px; }
   .assignment-row { flex-wrap:wrap; gap:9px; }
   .assignment-row .product-info { flex-basis:100%; }
   .login-card { padding:28px 23px; }
