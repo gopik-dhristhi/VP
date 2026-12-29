@@ -16,6 +16,22 @@ model Tenant {
   products        Product[]
   assignments     ProductAssignment[]
   auditEvents     AuditEvent[]
+  userProfiles    UserProfile[]
+}
+
+model UserProfile {
+  sub         String   @id
+  tenantId    String
+  firstName   String   @default("")
+  lastName    String   @default("")
+  nickname    String   @default("")
+  email       String   @default("")
+  picture     Bytes?
+  pictureMime String?
+  updatedAt   DateTime @updatedAt
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
 }
 
 model Dealer {

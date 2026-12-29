@@ -9,6 +9,7 @@ A browser-based catalog MVP for manufacturers and their dealers.
 - Product price is shared across dealers; only assigned products are returned to a dealer.
 - Dealer accounts are provisioned in Keycloak by the operator after the manufacturer creates the dealer record.
 - Keycloak authenticates users; the API verifies access tokens and enforces roles, tenant ownership, and dealer assignments.
+- Signed-in users can update their own name, nickname, email, and profile picture from **My Profile**. Username cannot be changed. After login, the header shows `Welcome` with the nickname when one is saved, otherwise the username.
 - The dealer portal is online-only and view-only. Orders, quotations, mobile/offline access, variants, and configurable attributes are not implemented yet.
 
 ## Stack
@@ -80,7 +81,9 @@ Requirements: Node.js 22+, npm, and Docker.
    npm run dev
    ```
 
-   Open <http://localhost:5173> and sign in through Keycloak as `m-admin` to manage products and assignments, or as `dealer-user` to view assigned products.
+   Open <http://localhost:5173> and sign in through Keycloak as `m-admin` to manage products and assignments, or as `dealer-user` to view assigned products. Use **My Profile** in the account menu to change your name, nickname, email, or profile picture. Username stays read-only.
+
+After pulling schema changes, run `npm run db:push` so the `UserProfile` table exists. Profile name and email updates are written to Keycloak and stored in PostgreSQL. Profile pictures are stored in PostgreSQL. The API uses the local Keycloak admin credentials in `api/.env` to keep the signed-in user's Keycloak account in sync.
 
 The browser app requests `openid tenant-context`. The `tenant-context` scope adds `sub`, `tenant_id`, `dealer_id`, and `realm_access.roles` to the access token.
 
@@ -130,14 +133,16 @@ Dealer IDs are authorization context, not secrets. The API still checks that the
 
 - `GET /health` — process health
 - `GET /api/me` — authenticated role and tenant context
+- `GET /api/me/profile`, `PUT /api/me/profile` — signed-in user's name, nickname, and email. Username is returned and cannot be updated.
+- `POST /api/me/profile/picture`, `DELETE /api/me/profile/picture` — upload or remove the signed-in user's profile picture
 - `GET /api/catalog` — only the authenticated dealer's assigned active products
 - `GET /api/admin/products`, `POST /api/admin/products`
 - `GET /api/admin/dealers`, `POST /api/admin/dealers`
 - `GET /api/admin/assignments`, `POST /api/admin/assignments`
 - `DELETE /api/admin/assignments/:dealerId/:productId`
 
-Manufacturer product, dealer, and assignment changes are recorded in the tenant-scoped audit table.
+Manufacturer product, dealer, assignment, and profile changes are recorded in the tenant-scoped audit table.
 
 ## Before production
 
-Replace local bootstrap credentials, configure HTTPS and production redirect origins, use managed secrets and database hosting, establish backups and restore testing, and complete security and load testing. The initial local Docker setup and the current workflow are development scaffolding, not production deployment configuration.
+Replace local bootstrap and Keycloak admin credentials, configure HTTPS and production redirect origins, use managed secrets and database hosting, establish backups and restore testing, and complete security and load testing. The initial local Docker setup and the current workflow are development scaffolding, not production deployment configuration. Use a dedicated Keycloak client with limited user-management rights instead of the local bootstrap admin account.

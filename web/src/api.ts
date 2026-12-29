@@ -6,6 +6,15 @@ export interface Principal {
   dealerCode: string | null
 }
 
+export interface AccountProfile {
+  username: string
+  firstName: string
+  lastName: string
+  nickname: string
+  email: string
+  pictureDataUrl: string | null
+}
+
 export interface Product {
   id: string
   sku: string
@@ -40,7 +49,7 @@ export async function api<T>(
     ...options,
     headers: {
       Authorization: `Bearer ${token}`,
-      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.body && !(options.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
       ...options.headers,
     },
   })

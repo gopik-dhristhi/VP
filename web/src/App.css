@@ -2,12 +2,16 @@
 .app-shell { min-height: 100vh; display: flex; flex-direction: column; }
 .topbar { height: 72px; padding: 0 clamp(20px, 5vw, 76px); display:flex; align-items:center; justify-content:space-between; background:var(--surface); border-bottom:1px solid var(--line); }
 .brand { display:flex; align-items:center; gap:11px; font-family:Manrope,sans-serif; font-size:16px; font-weight:800; letter-spacing:-.3px; }
+.brand-copy { display:grid; gap:1px; min-width:0; }
+.brand-welcome { color:var(--muted); font-family:'DM Sans',ui-sans-serif,system-ui,sans-serif; font-size:11px; font-weight:600; letter-spacing:0; }
 .brand-mark { width:48px; height:48px; display:grid; place-items:center; border-radius:15px; background:#e9efff; color:var(--blue); font-family:Manrope,sans-serif; font-weight:800; letter-spacing:-1px; }
 .brand-mark.small { width:34px; height:34px; border-radius:11px; font-size:12px; }
 .account-menu { position:relative; }
 .account-menu-trigger { display:flex; align-items:center; gap:8px; padding:7px 10px; border-radius:9px; color:#445065; background:#f4f6fa; cursor:pointer; list-style:none; }
 .account-menu-trigger::-webkit-details-marker { display:none; }
-.account-menu-avatar { width:34px; height:34px; display:grid; place-items:center; border-radius:11px; background:#e9efff; color:var(--blue); font-family:Manrope,sans-serif; font-size:13px; font-weight:800; }
+.account-menu-avatar { width:34px; height:34px; display:grid; place-items:center; overflow:hidden; border-radius:11px; background:#e9efff; color:var(--blue); font-family:Manrope,sans-serif; font-size:13px; font-weight:800; }
+.account-menu-avatar img { width:100%; height:100%; object-fit:cover; display:block; }
+.profile-avatar-large { width:88px; height:88px; border-radius:24px; font-size:28px; }
 .account-menu-chevron { color:#71809a; font-size:16px; }
 .account-menu-panel { position:absolute; z-index:5; top:calc(100% + 8px); right:0; width:min(280px,calc(100vw - 32px)); padding:8px; border:1px solid var(--line); border-radius:12px; background:var(--surface); box-shadow:0 12px 32px #243a5d1a; }
 .account-menu-row { display:grid; gap:4px; padding:10px; }
@@ -16,7 +20,13 @@
 .account-menu-row strong { overflow-wrap:anywhere; color:var(--ink); font-size:12px; }
 .account-menu-options { display:grid; gap:2px; margin-top:4px; padding-top:5px; border-top:1px solid var(--line); }
 .account-menu-option { width:100%; padding:10px; border:0; border-radius:8px; background:transparent; color:#58657a; font-size:11px; font-weight:600; text-align:left; }
+.account-menu-option:hover:not(:disabled) { background:#f4f6fa; color:var(--ink); }
 .account-menu-option:disabled { cursor:not-allowed; opacity:.65; }
+.profile-panel { padding:24px; }
+.profile-layout { display:grid; grid-template-columns:minmax(240px,.8fr) minmax(0,1.2fr); gap:18px; }
+.profile-picture-card { display:flex; align-items:center; gap:18px; border:1px solid var(--line); border-radius:12px; padding:22px; background:#fbfcfe; align-self:start; }
+.profile-picture-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+.profile-upload-button { display:inline-flex; align-items:center; }
 .account-menu-signout { width:100%; margin-top:5px; text-align:left; }
 .account-menu[open] .account-menu-chevron { transform:rotate(180deg); }
 .role-pill,.status-pill { padding:6px 10px; border-radius:100px; color:#3157b7; background:#edf2ff; font-size:11px; font-weight:700; letter-spacing:.2px; }
@@ -53,6 +63,7 @@ h3 { font-size:14px; letter-spacing:-.2px; margin-bottom:7px; }
 .stack-form { display:grid; gap:12px; }
 .stack-form label { display:grid; gap:6px; color:#576478; font-size:10px; font-weight:700; }
 .stack-form input,.stack-form textarea,.stack-form select { width:100%; border:1px solid #e1e6ee; border-radius:8px; background:white; outline:none; padding:10px 11px; color:#28354b; font-size:11px; font-weight:400; }
+.stack-form input:disabled { color:#6b7688; background:#f4f6fa; cursor:not-allowed; }
 .stack-form textarea { resize:vertical; }
 .stack-form input:focus,.stack-form textarea:focus,.stack-form select:focus { border-color:#8ba5f7; box-shadow:0 0 0 3px #3867e817; }
 .button { border:0; border-radius:8px; padding:9px 13px; font-size:11px; font-weight:700; transition:background .15s,transform .15s; }
@@ -114,7 +125,7 @@ h3 { font-size:14px; letter-spacing:-.2px; margin-bottom:7px; }
 
 @media (max-width:850px) {
   .workspace { width:min(100% - 32px, 720px); padding-top:32px; }
-  .management-layout,.assignment-layout { grid-template-columns:1fr; }
+  .management-layout,.assignment-layout,.profile-layout { grid-template-columns:1fr; }
   .dealer-product-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 @media (max-width:560px) {
@@ -137,4 +148,6 @@ h3 { font-size:14px; letter-spacing:-.2px; margin-bottom:7px; }
   .assignment-row { flex-wrap:wrap; gap:9px; }
   .assignment-row .product-info { flex-basis:100%; }
   .login-card { padding:28px 23px; }
+  .profile-panel { padding:16px; }
+  .profile-picture-card { align-items:flex-start; flex-direction:column; padding:16px; }
 }

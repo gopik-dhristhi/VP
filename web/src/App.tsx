@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import type { User } from 'oidc-client-ts'
-import { api, formatPrice, type Assignment, type Dealer, type Principal, type Product } from './api'
+import { api, formatPrice, type AccountProfile, type Assignment, type Dealer, type Principal, type Product } from './api'
 import { authManager } from './auth'
 import './App.css'
+
+const PROFILE_PICTURE_MAX_BYTES = 1_000_000
+const PROFILE_PICTURE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
 
 type AdminData = {
   products: Product[]
@@ -13,6 +16,7 @@ type AdminData = {
 function App() {
   const [user, setUser] = useState<User | null>(null)
   const [principal, setPrincipal] = useState<Principal | null>(null)
+  const [profile, setProfile] = useState<AccountProfile | null>(null)
   const [data, setData] = useState<AdminData>({ products: [], dealers: [], assignments: [] })
   const [dealerProducts, setDealerProducts] = useState<Product[]>([])
   const [loading, setLoading] = useState(true)
@@ -20,7 +24,9 @@ function App() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [query, setQuery] = useState('')
+  const [view, setView] = useState<'catalog' | 'profile'>('catalog')
   const initializationRef = useRef<Promise<User | null> | null>(null)
+  const accountMenuRef = useRef<HTMLDetailsElement>(null)
 
   useEffect(() => {
     let active = true
@@ -49,8 +55,12 @@ function App() {
   }, [])
 
   const loadData = useCallback(async (currentUser: User) => {
-    const currentPrincipal = await api<Principal>('/api/me', currentUser.access_token)
+    const [currentPrincipal, currentProfile] = await Promise.all([
+      api<Principal>('/api/me', currentUser.access_token),
+      api<AccountProfile>('/api/me/profile', currentUser.access_token),
+    ])
     setPrincipal(currentPrincipal)
+    setProfile(currentProfile)
     if (currentPrincipal.role === 'manufacturer') {
       const [products, dealers, assignments] = await Promise.all([
         api<Product[]>('/api/admin/products', currentUser.access_token),
@@ -127,29 +137,51 @@ function App() {
     return <main className="center-state"><div className="alert error">{error || 'Account access is not configured.'}</div></main>
   }
 
-  const firstName = user.profile.given_name?.trim()
-    || user.profile.name?.trim().split(/\s+/)[0]
-    || user.profile.preferred_username?.trim().split(/[@\s]/)[0]
+  const username = profile?.username.trim()
+    || user.profile.preferred_username?.trim()
     || user.profile.email?.split('@')[0]
     || 'Account'
-  const initials = firstName.charAt(0).toLocaleUpperCase()
+  const welcomeName = profile?.nickname.trim() || username
+  const firstName = profile?.firstName.trim()
+    || user.profile.given_name?.trim()
+    || user.profile.name?.trim().split(/\s+/)[0]
+    || welcomeName
+  const initials = (welcomeName || firstName).charAt(0).toLocaleUpperCase()
+  const closeAccountMenu = () => accountMenuRef.current?.removeAttribute('open')
   return (
     <div className="app-shell">
       <header className="topbar">
-        <a className="brand" href="/" aria-label="Dealer Catalog home">
+        <a
+          className="brand"
+          href="/"
+          aria-label="Dealer Catalog home"
+          onClick={(event) => {
+            event.preventDefault()
+            setView('catalog')
+            setError('')
+            setNotice('')
+          }}
+        >
           <span className="brand-mark small">DC</span>
-          <span>Dealer Catalog</span>
+          <span className="brand-copy">
+            <span>Dealer Catalog</span>
+            <span className="brand-welcome">Welcome {welcomeName}</span>
+          </span>
         </a>
-        <details className="account-menu">
+        <details className="account-menu" ref={accountMenuRef}>
           <summary
             className="account-menu-trigger"
-            aria-label={`Open ${firstName}'s account menu`}
+            aria-label={`Open ${welcomeName}'s account menu`}
           >
-            <span className="account-menu-avatar" aria-hidden="true">{initials}</span>
-            <span className="visually-hidden">{firstName}</span>
+            <ProfileAvatar pictureDataUrl={profile?.pictureDataUrl ?? null} initials={initials} />
+            <span className="visually-hidden">{welcomeName}</span>
             <span className="account-menu-chevron" aria-hidden="true">⌄</span>
           </summary>
           <div className="account-menu-panel">
+            <div className="account-menu-row">
+              <span>Signed in as</span>
+              <strong>{welcomeName}</strong>
+            </div>
             <div className="account-menu-row">
               <span>Role</span>
               <strong>{principal.role === 'manufacturer' ? 'Manufacturer' : 'Dealer'}</strong>
@@ -167,7 +199,17 @@ function App() {
               </>
             )}
             <div className="account-menu-options" aria-label="Account options">
-              <button className="account-menu-option" disabled>My Profile</button>
+              <button
+                className="account-menu-option"
+                onClick={() => {
+                  closeAccountMenu()
+                  setView('profile')
+                  setError('')
+                  setNotice('')
+                }}
+              >
+                My Profile
+              </button>
               <button className="account-menu-option" disabled>Help &amp; Support</button>
             </div>
             <button className="button quiet account-menu-signout" onClick={() => void authManager.signoutRedirect()}>
@@ -178,34 +220,58 @@ function App() {
       </header>
 
       <main className="workspace">
-        <section className="welcome-row">
-          <div>
-            <p className="eyebrow">{principal.role === 'manufacturer' ? 'MANUFACTURER WORKSPACE' : 'YOUR CATALOG'}</p>
-            <h1>{principal.role === 'manufacturer' ? 'Catalog overview' : 'Products for your business'}</h1>
-            <p className="muted">
-              {principal.role === 'manufacturer'
-                ? 'Manage products, dealer accounts, and product access.'
-                : 'Browse products and prices assigned to your dealer account.'}
-            </p>
-          </div>
-          <span className="online-indicator"><i /> Online catalog</span>
-        </section>
-
-        {error && <div className="alert error" role="alert">{error}</div>}
-        {notice && <div className="alert success" role="status">{notice}</div>}
-
-        {principal.role === 'manufacturer' ? (
-          <ManufacturerWorkspace
-            data={data}
-            query={query}
+        {view === 'profile' ? (
+          <ProfileWorkspace
+            key={`${profile?.username ?? ''}:${profile?.firstName ?? ''}:${profile?.lastName ?? ''}:${profile?.nickname ?? ''}:${profile?.email ?? ''}:${profile?.pictureDataUrl ?? ''}`}
+            profile={profile}
             busy={busy}
-            setQuery={setQuery}
-            runAction={runAction}
-            refresh={refresh}
+            error={error}
+            notice={notice}
             token={user.access_token}
+            runAction={runAction}
+            onSaved={(nextProfile, message) => {
+              setProfile(nextProfile)
+              setNotice(message)
+              window.setTimeout(() => setNotice(''), 3000)
+            }}
+            onBack={() => {
+              setView('catalog')
+              setError('')
+              setNotice('')
+            }}
           />
         ) : (
-          <DealerWorkspace products={dealerProducts} query={query} setQuery={setQuery} />
+          <>
+            <section className="welcome-row">
+              <div>
+                <p className="eyebrow">{principal.role === 'manufacturer' ? 'MANUFACTURER WORKSPACE' : 'YOUR CATALOG'}</p>
+                <h1>{principal.role === 'manufacturer' ? 'Catalog overview' : 'Products for your business'}</h1>
+                <p className="muted">
+                  {principal.role === 'manufacturer'
+                    ? 'Manage products, dealer accounts, and product access.'
+                    : 'Browse products and prices assigned to your dealer account.'}
+                </p>
+              </div>
+              <span className="online-indicator"><i /> Online catalog</span>
+            </section>
+
+            {error && <div className="alert error" role="alert">{error}</div>}
+            {notice && <div className="alert success" role="status">{notice}</div>}
+
+            {principal.role === 'manufacturer' ? (
+              <ManufacturerWorkspace
+                data={data}
+                query={query}
+                busy={busy}
+                setQuery={setQuery}
+                runAction={runAction}
+                refresh={refresh}
+                token={user.access_token}
+              />
+            ) : (
+              <DealerWorkspace products={dealerProducts} query={query} setQuery={setQuery} />
+            )}
+          </>
         )}
       </main>
       <footer className="footer">Catalog data is provided by your manufacturer. Prices shown are informational.</footer>
@@ -461,6 +527,159 @@ function filterProducts(products: Product[], query: string) {
   const normalized = query.trim().toLowerCase()
   if (!normalized) return products
   return products.filter((product) => `${product.name} ${product.sku} ${product.description}`.toLowerCase().includes(normalized))
+}
+
+function ProfileAvatar({ pictureDataUrl, initials, large = false }: { pictureDataUrl: string | null; initials: string; large?: boolean }) {
+  return (
+    <span className={`account-menu-avatar${large ? ' profile-avatar-large' : ''}`} aria-hidden="true">
+      {pictureDataUrl ? <img src={pictureDataUrl} alt="" /> : initials}
+    </span>
+  )
+}
+
+function ProfileWorkspace({
+  profile,
+  busy,
+  error,
+  notice,
+  token,
+  runAction,
+  onSaved,
+  onBack,
+}: {
+  profile: AccountProfile | null
+  busy: boolean
+  error: string
+  notice: string
+  token: string
+  runAction: (action: () => Promise<void>) => Promise<void>
+  onSaved: (profile: AccountProfile, message: string) => void
+  onBack: () => void
+}) {
+  const [firstName, setFirstName] = useState(profile?.firstName ?? '')
+  const [lastName, setLastName] = useState(profile?.lastName ?? '')
+  const [nickname, setNickname] = useState(profile?.nickname ?? '')
+  const [email, setEmail] = useState(profile?.email ?? '')
+  const [pictureFile, setPictureFile] = useState<File | null>(null)
+  const [removePicture, setRemovePicture] = useState(false)
+  const [formError, setFormError] = useState('')
+  const selectedPictureUrl = useMemo(
+    () => (pictureFile ? URL.createObjectURL(pictureFile) : null),
+    [pictureFile],
+  )
+
+  useEffect(() => {
+    return () => {
+      if (selectedPictureUrl) URL.revokeObjectURL(selectedPictureUrl)
+    }
+  }, [selectedPictureUrl])
+
+  const picturePreview = selectedPictureUrl ?? (removePicture ? null : profile?.pictureDataUrl ?? null)
+
+  const selectPicture = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    if (!PROFILE_PICTURE_TYPES.has(file.type)) {
+      setFormError('Use a PNG, JPEG, or WebP image.')
+      return
+    }
+    if (file.size > PROFILE_PICTURE_MAX_BYTES) {
+      setFormError('Profile pictures must be 1 MB or smaller.')
+      return
+    }
+    setFormError('')
+    setRemovePicture(false)
+    setPictureFile(file)
+  }
+
+  const saveProfile = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setFormError('')
+    await runAction(async () => {
+      let nextProfile = await api<AccountProfile>('/api/me/profile', token, {
+        method: 'PUT',
+        body: JSON.stringify({ firstName, lastName, nickname, email }),
+      })
+      if (pictureFile) {
+        const body = new FormData()
+        body.append('picture', pictureFile)
+        nextProfile = await api<AccountProfile>('/api/me/profile/picture', token, {
+          method: 'POST',
+          body,
+        })
+      } else if (removePicture && profile?.pictureDataUrl) {
+        nextProfile = await api<AccountProfile>('/api/me/profile/picture', token, {
+          method: 'DELETE',
+        })
+      }
+      onSaved(nextProfile, 'Profile saved.')
+    })
+  }
+
+  const initials = (nickname.trim() || profile?.username || firstName.trim() || 'A').charAt(0).toLocaleUpperCase()
+
+  return (
+    <>
+      <section className="welcome-row">
+        <div>
+          <p className="eyebrow">ACCOUNT</p>
+          <h1>My Profile</h1>
+          <p className="muted">Update your name, nickname, email, and profile picture. Username cannot be changed.</p>
+        </div>
+        <button className="button quiet" type="button" onClick={onBack}>Back to catalog</button>
+      </section>
+
+      {error && <div className="alert error" role="alert">{error}</div>}
+      {formError && <div className="alert error" role="alert">{formError}</div>}
+      {notice && <div className="alert success" role="status">{notice}</div>}
+
+      <section className="panel profile-panel">
+        <form className="profile-layout" onSubmit={(event) => void saveProfile(event)}>
+          <div className="profile-picture-card">
+            <ProfileAvatar pictureDataUrl={picturePreview} initials={initials} large />
+            <div>
+              <h2>Profile picture</h2>
+              <p className="muted small-text">PNG, JPEG, or WebP up to 1 MB.</p>
+              <div className="profile-picture-actions">
+                <label className="button quiet profile-upload-button">
+                  Upload picture
+                  <input className="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp" onChange={selectPicture} />
+                </label>
+                {picturePreview && (
+                  <button
+                    className="button danger-quiet"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setPictureFile(null)
+                      setRemovePicture(true)
+                      setFormError('')
+                    }}
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="form-card">
+            <h3>Account details</h3>
+            <p className="muted small-text">Username is locked. Nickname is optional and appears in the welcome message after login.</p>
+            <div className="stack-form">
+              <label>Username<input value={profile?.username ?? ''} readOnly disabled /></label>
+              <label>Nickname<input value={nickname} onChange={(event) => setNickname(event.target.value)} maxLength={80} placeholder="Shown after login if set" /></label>
+              <label>First name<input value={firstName} onChange={(event) => setFirstName(event.target.value)} required maxLength={255} /></label>
+              <label>Last name<input value={lastName} onChange={(event) => setLastName(event.target.value)} maxLength={255} /></label>
+              <label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={255} /></label>
+              <button className="button primary" disabled={busy}>Save profile</button>
+            </div>
+          </div>
+        </form>
+      </section>
+    </>
+  )
 }
 
 function StatCard({ label, value, icon }: { label: string; value: string | number; icon: string }) {
