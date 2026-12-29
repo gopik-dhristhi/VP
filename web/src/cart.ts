@@ -117,6 +117,17 @@ export const orderStatusLabels: Record<OrderStatus, string> = {
   CANCELLED: 'Cancelled',
 }
 
+export const orderProgress: OrderStatus[] = ['SUBMITTED', 'CONFIRMED', 'DISPATCHED', 'DELIVERED']
+
+export const orderStatusHints: Record<OrderStatus, { dealer: string; manufacturer: string }> = {
+  SUBMITTED: { dealer: 'Waiting for your manufacturer to accept this order.', manufacturer: 'Accept or reject this order.' },
+  CONFIRMED: { dealer: 'Your order is confirmed and will be dispatched next.', manufacturer: 'Mark this order as dispatched once it ships.' },
+  DISPATCHED: { dealer: 'Your order is on the way.', manufacturer: 'Mark this order as delivered once the dealer receives it.' },
+  DELIVERED: { dealer: 'Your order has been delivered.', manufacturer: 'This order has been delivered.' },
+  REJECTED: { dealer: 'Your manufacturer rejected this order.', manufacturer: 'This order was rejected.' },
+  CANCELLED: { dealer: 'This order was cancelled.', manufacturer: 'The dealer cancelled this order.' },
+}
+
 export function formatOrderDate(value: string) {
   return new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 }

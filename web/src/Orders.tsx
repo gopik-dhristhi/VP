@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api, formatPrice, type Dealer, type OrderDetail, type OrderStatus, type OrderSummary } from './api'
-import { formatOrderDate, formatQuantity, orderStatusLabels, orderStatuses } from './cart'
+import { formatOrderDate, formatQuantity, orderProgress, orderStatusHints, orderStatusLabels, orderStatuses } from './cart'
 import { formatDay } from './dealerDetails'
 import { FieldLabel } from './RequiredMark'
 
@@ -163,6 +163,40 @@ export function OrdersPanel({
   )
 }
 
+function OrderProgress({ order }: { order: OrderDetail }) {
+  const current = orderProgress.indexOf(order.status)
+  const events = new Map(order.statusHistory.map((event) => [event.status, event]))
+  const steps = current >= 0 ? orderProgress : order.statusHistory.map((event) => event.status)
+
+  return (
+    <ol className="order-progress" aria-label="Order status">
+      {steps.map((step, index) => {
+        const event = events.get(step)
+        const state = current < 0
+          ? (step === order.status ? 'stopped' : 'done')
+          : index < current || order.status === 'DELIVERED' ? 'done' : index === current ? 'current' : 'upcoming'
+        return (
+          <li key={step} className={`order-step order-step-${state}`} aria-current={step === order.status ? 'step' : undefined}>
+            <span className="order-step-dot" aria-hidden="true">{state === 'done' ? '✓' : state === 'stopped' ? '×' : index + 1}</span>
+            <div className="order-step-text">
+              <strong>{orderStatusLabels[step]}</strong>
+              {event ? (
+                <>
+                  <span>{formatOrderDate(event.createdAt)}</span>
+                  <span>{event.actorRole === 'dealer' ? 'Dealer' : 'Manufacturer'}</span>
+                  {event.reason && <p>{event.reason}</p>}
+                </>
+              ) : (
+                <span>Pending</span>
+              )}
+            </div>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
 function OrderDetailView({
   role,
   token,
@@ -225,7 +259,6 @@ function OrderDetailView({
     <div className="orders-panel">
       <div className="product-detail-toolbar">
         <button className="button quiet" type="button" onClick={onBack}>Back to orders</button>
-        {order && <OrderStatusPill status={order.status} />}
       </div>
       {error && <div className="alert error" role="alert">{error}</div>}
       {notice && <div className="alert success" role="status">{notice}</div>}
@@ -237,6 +270,7 @@ function OrderDetailView({
             <div>
               <h3>{order.orderNumber}</h3>
               <p className="muted">Placed {formatOrderDate(order.createdAt)}</p>
+              <p className="order-status-hint">{orderStatusHints[order.status][role]}</p>
             </div>
             <div className="order-actions">
               {role === 'dealer' && order.status === 'SUBMITTED' && (
@@ -256,6 +290,8 @@ function OrderDetailView({
               )}
             </div>
           </div>
+
+          <OrderProgress order={order} />
 
           {prompt && (
             <form
@@ -321,18 +357,6 @@ function OrderDetailView({
                     <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
                   ))}
                 </dl>
-              </div>
-              <div className="form-card">
-                <h3>Status history</h3>
-                <ol className="order-timeline">
-                  {order.statusHistory.map((event, index) => (
-                    <li key={`${event.status}-${index}`}>
-                      <strong>{orderStatusLabels[event.status]}</strong>
-                      <span>{formatOrderDate(event.createdAt)} · {event.actorRole === 'dealer' ? 'Dealer' : 'Manufacturer'}</span>
-                      {event.reason && <p>{event.reason}</p>}
-                    </li>
-                  ))}
-                </ol>
               </div>
             </div>
           </div>
