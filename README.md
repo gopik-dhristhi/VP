@@ -61,9 +61,9 @@ Requirements: Node.js 22+, npm, and Docker.
    ./scripts/load-demo-catalog.sh
    ```
 
-   Default dummy SKUs: `PMP-100`, `PMP-110`, `VLV-200`, `PIP-010`, `MTR-050`.
+   Default dummy SKUs: `BTL-001`, `MTR-050`, `PIP-010`, `PMP-100`, `PMP-110`, `PMP-200`, `SEL-010`, `VLV-200`. The script also restores the saved product images, discounts, and catalog details. `SEL-010` has no image.
 
-   Re-running the script updates the same SKUs. To add one product:
+   Re-running the script updates the same SKUs and reloads their images. To add one product:
 
    ```sh
    ./scripts/load-demo-catalog.sh --sku PMP-200 --name "Valve kit" --price 2500.00 --description "Spare valve kit"
@@ -108,7 +108,7 @@ npm run db:push
 npm run dev
 ```
 
-`docker compose down -v` deletes the Postgres volume. Recreating Keycloak also drops local users, so run the bootstrap script again after Keycloak comes back up. The catalog script reloads dummy products without assigning them. Clear the browser session or use a private window if an old Keycloak login is still stored.
+`docker compose down -v` deletes the Postgres volume. Recreating Keycloak also drops local users, so run the bootstrap script again after Keycloak comes back up. The catalog script reloads dummy products and their images without assigning them. Clear the browser session or use a private window if an old Keycloak login is still stored.
 
 ### Manual manufacturer setup
 
