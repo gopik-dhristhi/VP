@@ -50,13 +50,31 @@ Requirements: Node.js 22+, npm, and Docker.
    - Tenant: `manufacturer-demo`
    - Dealer record: `DLR-001`
 
-5. Start the API and web app:
+5. Load dummy products. The script creates catalog records only. It does not assign products to a dealer:
+
+   ```sh
+   ./scripts/load-demo-catalog.sh
+   ```
+
+   Default dummy SKUs: `PMP-100`, `PMP-110`, `VLV-200`, `PIP-010`, `MTR-050`.
+
+   Re-running the script updates the same SKUs. To add one product:
+
+   ```sh
+   ./scripts/load-demo-catalog.sh --sku PMP-200 --name "Valve kit" --price 2500.00 --description "Spare valve kit"
+   ```
+
+   After loading products, sign in as `m-admin` and assign them to `DLR-001` in the manufacturer portal. `dealer-user` sees a product only after that assignment. Pass `--assign` only if you want the script to assign the loaded products automatically.
+
+   The same commands are also available as `npm run db:bootstrap-logins` and `npm run db:load-demo-catalog`.
+
+6. Start the API and web app:
 
    ```sh
    npm run dev
    ```
 
-   Open <http://localhost:5173> and sign in through Keycloak.
+   Open <http://localhost:5173> and sign in through Keycloak as `m-admin` to manage products and assignments, or as `dealer-user` to view assigned products.
 
 The browser app requests `openid tenant-context`. The `tenant-context` scope adds `sub`, `tenant_id`, `dealer_id`, and `realm_access.roles` to the access token.
 
@@ -73,10 +91,11 @@ docker compose down -v
 docker compose up -d
 npm run db:push
 ./scripts/bootstrap-local-logins.sh
+./scripts/load-demo-catalog.sh
 npm run dev
 ```
 
-`docker compose down -v` deletes the Postgres volume. Recreating Keycloak also drops local users, so run the bootstrap script again after Keycloak comes back up. Clear the browser session or use a private window if an old Keycloak login is still stored.
+`docker compose down -v` deletes the Postgres volume. Recreating Keycloak also drops local users, so run the bootstrap script again after Keycloak comes back up. The catalog script reloads dummy products without assigning them. Clear the browser session or use a private window if an old Keycloak login is still stored.
 
 ### Manual manufacturer setup
 
@@ -92,10 +111,12 @@ Use this only if you are not running `./scripts/bootstrap-local-logins.sh`.
 
 ### Provision a dealer login
 
+The local bootstrap script already creates `dealer-user` for `DLR-001`. Use the steps below for any additional dealer.
+
 1. In the manufacturer portal, create the dealer record and copy its record ID.
 2. In the Keycloak `dealer-catalog` realm, create the dealer's user, set its `tenant_id` to the manufacturer's tenant ID, and set `dealer_id` to the copied dealer record ID.
 3. Assign the `dealer` realm role and set the dealer user's password.
-4. Assign products to the dealer in the portal.
+4. Assign products to the dealer in the portal. Dummy products stay hidden from the dealer until this assignment exists.
 
 Dealer IDs are authorization context, not secrets. The API still checks that the dealer is active, belongs to the token's tenant, and has assignments for the products it requests.
 
