@@ -512,7 +512,15 @@ function DealerWorkspace({
                   <span className="sku-label">{product.sku}</span>
                   <h3>{product.name}</h3>
                   <p>{product.description || 'Product details are available from your manufacturer.'}</p>
-                  <div className="dealer-price-row"><span>Catalog price</span><strong>{formatPrice(product.price, product.currency)}</strong></div>
+                  <div className="dealer-price-row">
+                    <span>{product.discountType === 'NONE' ? 'Catalog price' : 'Price'}</span>
+                    <div className="dealer-price-values">
+                      {product.discountType !== 'NONE' && (
+                        <span className="dealer-original-price">{formatPrice(product.price, product.currency)}</span>
+                      )}
+                      <strong>{formatPrice(product.finalPrice, product.currency)}</strong>
+                    </div>
+                  </div>
                 </div>
               </article>
             ))}

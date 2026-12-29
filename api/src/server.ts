@@ -16,6 +16,7 @@ import {
 } from './profile.js'
 import {
   PRODUCT_IMAGE_MAX_BYTES,
+  computeFinalPrice,
   productInput,
   productListSelect,
   productWriteData,
@@ -352,6 +353,9 @@ app.get('/api/catalog', { preHandler: requireRole('dealer') }, async (request, r
     description: product.description,
     price: product.price.toFixed(2),
     currency: product.currency,
+    discountType: product.discountType,
+    discountValue: product.discountValue.toFixed(2),
+    finalPrice: computeFinalPrice(product.price, product.discountType, product.discountValue),
     imageDataUrl: toPictureDataUrl(product.image, product.imageMime),
   }))
 })

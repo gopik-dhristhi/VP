@@ -24,6 +24,9 @@ export interface CatalogProduct {
   description: string
   price: string
   currency: string
+  discountType: DiscountType
+  discountValue: string
+  finalPrice: string
   imageDataUrl: string | null
 }
 

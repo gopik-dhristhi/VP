@@ -123,6 +123,8 @@ h3 { font-size:14px; letter-spacing:-.2px; margin-bottom:7px; }
 .dealer-product-body h3 { margin:6px 0; font-size:13px; }
 .dealer-product-body p { min-height:34px; margin:0; color:#818c9d; font-size:10px; line-height:1.6; }
 .dealer-price-row { display:flex; align-items:center; justify-content:space-between; gap:8px; border-top:1px solid #eef0f4; margin-top:13px; padding-top:12px; color:#758196; font-size:10px; }
+.dealer-price-values { display:grid; justify-items:end; gap:2px; }
+.dealer-original-price { color:#98a2b3; font-size:10px; text-decoration:line-through; }
 .dealer-price-row strong { color:#263750; font-size:13px; }
 .footer { padding:17px 24px; text-align:center; border-top:1px solid var(--line); color:#8993a3; font-size:10px; background:#fbfcfe; }
 .alert { padding:11px 14px; border-radius:9px; margin:0 0 16px; font-size:12px; }
