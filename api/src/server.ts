@@ -73,10 +73,23 @@ const manufacturerOnly = [requireRole('manufacturer'), requireManufacturerTenant
 
 app.get('/api/me', async (request, reply) => {
   if (!request.principal) return reply.code(401).send({ error: 'Authentication required' })
+  const dealer = request.principal.role === 'dealer' && request.principal.dealerId
+    ? await prisma.dealer.findUnique({
+      where: {
+        tenantId_id: {
+          tenantId: request.principal.tenantId,
+          id: request.principal.dealerId,
+        },
+      },
+      select: { name: true, code: true },
+    })
+    : null
   return {
     role: request.principal.role,
     tenantId: request.principal.tenantId,
     dealerId: request.principal.dealerId ?? null,
+    dealerName: dealer?.name ?? null,
+    dealerCode: dealer?.code ?? null,
   }
 })
 

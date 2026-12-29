@@ -10,7 +10,9 @@
     "build": "npm run build -w api && npm run build -w web",
     "db:generate": "npm run db:generate -w api",
     "db:push": "npm run db:push -w api",
-    "db:bootstrap-tenant": "npm run db:bootstrap-tenant -w api"
+    "db:bootstrap-tenant": "npm run db:bootstrap-tenant -w api",
+    "db:bootstrap-logins": "./scripts/bootstrap-local-logins.sh",
+    "db:load-demo-catalog": "./scripts/load-demo-catalog.sh"
   },
   "devDependencies": {
     "concurrently": "^9.2.1"

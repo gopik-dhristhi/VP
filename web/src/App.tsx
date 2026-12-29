@@ -127,7 +127,12 @@ function App() {
     return <main className="center-state"><div className="alert error">{error || 'Account access is not configured.'}</div></main>
   }
 
-  const displayName = user.profile.name ?? user.profile.preferred_username ?? user.profile.email ?? 'Account'
+  const firstName = user.profile.given_name?.trim()
+    || user.profile.name?.trim().split(/\s+/)[0]
+    || user.profile.preferred_username?.trim().split(/[@\s]/)[0]
+    || user.profile.email?.split('@')[0]
+    || 'Account'
+  const initials = firstName.charAt(0).toLocaleUpperCase()
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -135,11 +140,41 @@ function App() {
           <span className="brand-mark small">DC</span>
           <span>Dealer Catalog</span>
         </a>
-        <div className="topbar-user">
-          <span className="role-pill">{principal.role === 'manufacturer' ? 'Manufacturer' : 'Dealer'}</span>
-          <span className="user-name">{displayName}</span>
-          <button className="button quiet" onClick={() => void authManager.signoutRedirect()}>Sign out</button>
-        </div>
+        <details className="account-menu">
+          <summary
+            className="account-menu-trigger"
+            aria-label={`Open ${firstName}'s account menu`}
+          >
+            <span className="account-menu-avatar" aria-hidden="true">{initials}</span>
+            <span className="visually-hidden">{firstName}</span>
+            <span className="account-menu-chevron" aria-hidden="true">⌄</span>
+          </summary>
+          <div className="account-menu-panel">
+            <div className="account-menu-row">
+              <span>Role</span>
+              <strong>{principal.role === 'manufacturer' ? 'Manufacturer' : 'Dealer'}</strong>
+            </div>
+            {principal.role === 'dealer' && (
+              <>
+                <div className="account-menu-row">
+                  <span>Dealer</span>
+                  <strong>{principal.dealerName ?? 'Dealer name unavailable'}</strong>
+                </div>
+                <div className="account-menu-row">
+                  <span>Dealer ID</span>
+                  <strong>{principal.dealerCode ?? 'Dealer ID unavailable'}</strong>
+                </div>
+              </>
+            )}
+            <div className="account-menu-options" aria-label="Account options">
+              <button className="account-menu-option" disabled>My Profile</button>
+              <button className="account-menu-option" disabled>Help &amp; Support</button>
+            </div>
+            <button className="button quiet account-menu-signout" onClick={() => void authManager.signoutRedirect()}>
+              Sign Out
+            </button>
+          </div>
+        </details>
       </header>
 
       <main className="workspace">

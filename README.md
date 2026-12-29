@@ -37,32 +37,92 @@ Requirements: Node.js 22+, npm, and Docker.
    npm run db:push
    ```
 
-4. Open Keycloak at <http://localhost:8080>, sign in with the local-only bootstrap credentials `admin` / `local-dev-only`, and open the `dealer-catalog` realm.
-5. Create one manufacturer user. Set its `tenant_id` user attribute to the value in `.env` (`BOOTSTRAP_TENANT_ID`), and assign the `manufacturer` realm role. Set a password through Keycloak; do not use the local bootstrap credentials outside development.
-6. Copy that Keycloak user's ID (the `sub` claim) into `BOOTSTRAP_MANUFACTURER_SUB` in `.env`, then create the tenant:
+4. Create the local manufacturer and dealer logins, plus the matching tenant and dealer records:
 
    ```sh
-   npm run db:bootstrap-tenant
+   ./scripts/bootstrap-local-logins.sh
    ```
 
-7. Start the API and web app:
+   This creates:
+
+   - Manufacturer: `m-admin` / `password`
+   - Dealer: `dealer-user` / `password`
+   - Tenant: `manufacturer-demo`
+   - Dealer record: `DLR-001`
+
+5. Load dummy products. The script creates catalog records only. It does not assign products to a dealer:
+
+   ```sh
+   ./scripts/load-demo-catalog.sh
+   ```
+
+   Default dummy SKUs: `PMP-100`, `PMP-110`, `VLV-200`, `PIP-010`, `MTR-050`.
+
+   Re-running the script updates the same SKUs. To add one product:
+
+   ```sh
+   ./scripts/load-demo-catalog.sh --sku PMP-200 --name "Valve kit" --price 2500.00 --description "Spare valve kit"
+   ```
+
+   After loading products, sign in as `m-admin` and assign them to `DLR-001` in the manufacturer portal. `dealer-user` sees a product only after that assignment.
+
+   To load the dummy products and assign them to `DLR-001` in one step:
+
+   ```sh
+   ./scripts/load-demo-catalog.sh --assign
+   ```
+
+   The same commands are also available as `npm run db:bootstrap-logins` and `npm run db:load-demo-catalog`.
+
+6. Start the API and web app:
 
    ```sh
    npm run dev
    ```
 
-   Open <http://localhost:5173> and sign in through Keycloak.
+   Open <http://localhost:5173> and sign in through Keycloak as `m-admin` to manage products and assignments, or as `dealer-user` to view assigned products.
 
-The imported realm defines the browser OIDC client, API audience, `manufacturer` and `dealer` roles, and access-token mappers for `sub`, `tenant_id`, `dealer_id`, and `realm_access.roles`. Its user profile registers `tenant_id` and `dealer_id` as admin-managed attributes so Keycloak saves them on users.
+The browser app requests `openid tenant-context`. The `tenant-context` scope adds `sub`, `tenant_id`, `dealer_id`, and `realm_access.roles` to the access token.
 
-Keycloak imports a realm JSON only when creating the realm; editing the file does not update an existing realm. For an existing realm, ensure **Client scopes → tenant-context → Mappers** includes a **User Realm Role** mapper with token claim `realm_access.roles` and **Add to access token** enabled, plus a **Subject (sub)** mapper with **Add to access token** enabled. Under **Realm settings → User profile**, register `tenant_id` and `dealer_id` as attributes editable by admins; otherwise Keycloak may discard those custom attributes when users are created or updated.
+The imported realm defines the browser OIDC client, API audience, `manufacturer` and `dealer` roles, and the `tenant-context` mappers. Its user profile registers `tenant_id` and `dealer_id` as admin-managed attributes so Keycloak saves them on users.
+
+Keycloak imports a realm JSON only when creating the realm; editing the file does not update an existing realm. The current realm file declares a top-level `clientScopes` array with only `tenant-context`. On a fresh import, Keycloak treats that array as the full scope list and does not create the built-in scopes such as `profile`, `email`, `basic`, `roles`, `web-origins`, and `acr`. Requesting `profile` then fails with `invalid_scope`. Until the realm import includes those built-in scopes, keep the web scope as `openid tenant-context`.
+
+For an existing realm, ensure **Client scopes → tenant-context → Mappers** includes a **User Realm Role** mapper with token claim `realm_access.roles` and **Add to access token** enabled, plus a **Subject (sub)** mapper with **Add to access token** enabled. Under **Realm settings → User profile**, register `tenant_id` and `dealer_id` as attributes editable by admins; otherwise Keycloak may discard those custom attributes when users are created or updated.
+
+### Start from a clean local environment
+
+```sh
+docker compose down -v
+docker compose up -d
+npm run db:push
+./scripts/bootstrap-local-logins.sh
+./scripts/load-demo-catalog.sh
+npm run dev
+```
+
+`docker compose down -v` deletes the Postgres volume. Recreating Keycloak also drops local users, so run the bootstrap script again after Keycloak comes back up. The catalog script reloads dummy products without assigning them. Clear the browser session or use a private window if an old Keycloak login is still stored.
+
+### Manual manufacturer setup
+
+Use this only if you are not running `./scripts/bootstrap-local-logins.sh`.
+
+1. Open Keycloak at <http://localhost:8080>, sign in with the local-only bootstrap credentials `admin` / `local-dev-only`, and open the `dealer-catalog` realm.
+2. Create one manufacturer user. Set its `tenant_id` user attribute to the value in `.env` (`BOOTSTRAP_TENANT_ID`), and assign the `manufacturer` realm role. Set a password through Keycloak; do not use the local bootstrap credentials outside development.
+3. Copy that Keycloak user's ID (the `sub` claim) into `BOOTSTRAP_MANUFACTURER_SUB` in `.env`, then create the tenant:
+
+   ```sh
+   npm run db:bootstrap-tenant
+   ```
 
 ### Provision a dealer login
+
+The local bootstrap script already creates `dealer-user` for `DLR-001`. Use the steps below for any additional dealer.
 
 1. In the manufacturer portal, create the dealer record and copy its record ID.
 2. In the Keycloak `dealer-catalog` realm, create the dealer's user, set its `tenant_id` to the manufacturer's tenant ID, and set `dealer_id` to the copied dealer record ID.
 3. Assign the `dealer` realm role and set the dealer user's password.
-4. Assign products to the dealer in the portal.
+4. Assign products to the dealer in the portal. Dummy products stay hidden from the dealer until this assignment exists.
 
 Dealer IDs are authorization context, not secrets. The API still checks that the dealer is active, belongs to the token's tenant, and has assignments for the products it requests.
 
