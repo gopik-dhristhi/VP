@@ -9,6 +9,8 @@ const iconPaths = {
   cart: 'M3 4h2l2.4 11h10.2L20 7H6M9 20h.01M17 20h.01',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM20 20l-4-4',
   plus: 'M12 5v14M5 12h14',
+  download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
+  upload: 'M12 15V4M7 9l5-5 5 5M5 20h14',
   close: 'M6 6l12 12M18 6 6 18',
   back: 'M19 12H5M11 6l-6 6 6 6',
   chevron: 'm6 9 6 6 6-6',

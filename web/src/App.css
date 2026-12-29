@@ -73,6 +73,21 @@
 .page-title { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .page-title h1 { overflow-wrap: anywhere; }
 .page-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.export-menu { position: relative; }
+.export-menu-panel { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; width: 220px; display: grid; gap: 1px; padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-md); }
+.export-menu-panel p { padding: 6px 10px; }
+.import-drop { position: relative; display: grid; justify-items: center; gap: 10px; padding: 24px 16px; background: var(--surface-2); border: 1px dashed var(--line-strong); border-radius: 10px; color: var(--muted); font-size: 13.5px; text-align: center; }
+.import-drop strong { color: var(--ink); overflow-wrap: anywhere; }
+.import-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 10px; }
+.import-summary div { display: grid; justify-items: center; gap: 2px; padding: 14px 8px; }
+.import-summary div + div { border-left: 1px solid var(--line); }
+.import-summary strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.import-summary span { color: var(--muted); font-size: 12.5px; }
+.import-errors { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.import-errors ul { max-height: 240px; margin: 0; padding-left: 18px; overflow-y: auto; }
+.import-help { display: grid; gap: 10px; }
+.import-help h3 { font-size: 14px; font-weight: 650; }
+.import-fields { padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; color: var(--ink-2); font-family: var(--mono); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .back-link { justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 13px; font-weight: 500; }
 .back-link:hover { color: var(--ink); }
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }

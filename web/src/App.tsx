@@ -153,10 +153,10 @@ function App() {
     }
   }, [user, loadData])
 
-  const refresh = async () => {
+  const refresh = async (message = 'Changes saved.') => {
     if (!user) return
     await loadData(user)
-    setNotice('Changes saved.')
+    setNotice(message)
     window.setTimeout(() => setNotice(''), 3000)
   }
 
@@ -533,7 +533,7 @@ function ManufacturerWorkspace({
   alerts: ReactNode
   setQuery: (value: string) => void
   runAction: (action: () => Promise<void>) => Promise<void>
-  refresh: () => Promise<void>
+  refresh: (message?: string) => Promise<void>
   token: string
   onOpenProduct: (productId: string) => void
   onOpenDealer: (dealerId: string) => void
@@ -686,6 +686,9 @@ function ManufacturerWorkspace({
         runAction={runAction}
         onChanged={async () => {
           await refresh()
+        }}
+        onImported={async (message) => {
+          await refresh(message)
         }}
         onOpen={onOpenProduct}
       />
