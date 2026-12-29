@@ -9,6 +9,7 @@ import {
   type Product,
   type ProductDraft,
 } from './api'
+import { FieldLabel, RequiredLegend } from './RequiredMark'
 
 const PRODUCT_IMAGE_MAX_BYTES = 1_000_000
 const PRODUCT_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
@@ -120,6 +121,7 @@ export function ManufacturerProductPanel({
       <div className="form-card">
         <h3>Add a product</h3>
         <p className="muted small-text">The product price is shared by all dealers assigned to it. Products are archived, not deleted.</p>
+        <RequiredLegend />
         <ProductFields
           draft={draft}
           busy={busy}
@@ -331,6 +333,7 @@ export function ProductDetailWorkspace({
             <button className="button primary" type="button" disabled={busy} onClick={() => setArchived(false)}>Unarchive product</button>
           )}
         </div>
+        <RequiredLegend />
         <ProductFields
           draft={draft}
           busy={busy}
@@ -425,20 +428,20 @@ function ProductFields({
           </div>
         </div>
       </div>
-      <label>Product name<input value={draft.name} onChange={(event) => update('name', event.target.value)} required maxLength={200} placeholder="Example: Industrial pump" /></label>
-      <label>SKU / product code<input value={draft.sku} onChange={(event) => update('sku', event.target.value)} required maxLength={80} placeholder="PMP-100" /></label>
-      <label>Category / product family<input value={draft.category} onChange={(event) => update('category', event.target.value)} maxLength={120} placeholder="Pumps" /></label>
-      <label>Short summary<input value={draft.shortSummary} onChange={(event) => update('shortSummary', event.target.value)} maxLength={300} placeholder="One-line summary for the catalog" /></label>
-      <label>Description<textarea value={draft.description} onChange={(event) => update('description', event.target.value)} rows={3} maxLength={5000} placeholder="Product details for dealers" /></label>
+      <label><FieldLabel required>Product name</FieldLabel><input value={draft.name} onChange={(event) => update('name', event.target.value)} required maxLength={200} placeholder="Example: Industrial pump" /></label>
+      <label><FieldLabel required>SKU / product code</FieldLabel><input value={draft.sku} onChange={(event) => update('sku', event.target.value)} required maxLength={80} placeholder="PMP-100" /></label>
+      <label><FieldLabel>Category / product family</FieldLabel><input value={draft.category} onChange={(event) => update('category', event.target.value)} maxLength={120} placeholder="Pumps" /></label>
+      <label><FieldLabel>Short summary</FieldLabel><input value={draft.shortSummary} onChange={(event) => update('shortSummary', event.target.value)} maxLength={300} placeholder="One-line summary for the catalog" /></label>
+      <label><FieldLabel>Description</FieldLabel><textarea value={draft.description} onChange={(event) => update('description', event.target.value)} rows={3} maxLength={5000} placeholder="Product details for dealers" /></label>
       <div className="product-form-grid">
-        <label>Unit of measure<input value={draft.unit} onChange={(event) => update('unit', event.target.value)} maxLength={40} placeholder="pcs" /></label>
-        <label>Minimum order quantity<input value={draft.minOrderQty} onChange={(event) => update('minOrderQty', event.target.value)} required inputMode="numeric" /></label>
-        <label>HSN code<input value={draft.hsnCode} onChange={(event) => update('hsnCode', event.target.value)} maxLength={16} placeholder="84137010" /></label>
-        <label>GST %<input value={draft.gstPercent} onChange={(event) => update('gstPercent', event.target.value)} required inputMode="decimal" /></label>
+        <label><FieldLabel>Unit of measure</FieldLabel><input value={draft.unit} onChange={(event) => update('unit', event.target.value)} maxLength={40} placeholder="pcs" /></label>
+        <label><FieldLabel required>Minimum order quantity</FieldLabel><input value={draft.minOrderQty} onChange={(event) => update('minOrderQty', event.target.value)} required inputMode="numeric" /></label>
+        <label><FieldLabel>HSN code</FieldLabel><input value={draft.hsnCode} onChange={(event) => update('hsnCode', event.target.value)} maxLength={16} placeholder="84137010" /></label>
+        <label><FieldLabel required>GST %</FieldLabel><input value={draft.gstPercent} onChange={(event) => update('gstPercent', event.target.value)} required inputMode="decimal" /></label>
       </div>
       <div className="product-form-grid">
-        <label>Price (INR)<input value={draft.price} onChange={(event) => update('price', event.target.value)} required inputMode="decimal" placeholder="12500.00" /></label>
-        <label>Discount type
+        <label><FieldLabel required>Price (INR)</FieldLabel><input value={draft.price} onChange={(event) => update('price', event.target.value)} required inputMode="decimal" placeholder="12500.00" /></label>
+        <label><FieldLabel>Discount type</FieldLabel>
           <select
             value={draft.discountType}
             onChange={(event) => {
@@ -455,7 +458,7 @@ function ProductFields({
             <option value="AMOUNT">Amount</option>
           </select>
         </label>
-        <label>Discount value
+        <label><FieldLabel required={draft.discountType !== 'NONE'}>Discount value</FieldLabel>
           <input
             value={draft.discountType === 'NONE' ? '0' : draft.discountValue}
             onChange={(event) => update('discountValue', event.target.value)}
@@ -465,7 +468,7 @@ function ProductFields({
             placeholder={draft.discountType === 'PERCENT' ? '10' : '500.00'}
           />
         </label>
-        <label>Final price<input value={finalPrice ? formatPrice(finalPrice, draft.currency) : '—'} readOnly disabled /></label>
+        <label><FieldLabel>Final price</FieldLabel><input value={finalPrice ? formatPrice(finalPrice, draft.currency) : '—'} readOnly disabled /></label>
       </div>
       <button className="button primary" disabled={busy || submitDisabled}>{submitLabel}</button>
     </form>

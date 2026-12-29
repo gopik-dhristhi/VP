@@ -66,6 +66,9 @@ h3 { font-size:14px; letter-spacing:-.2px; margin-bottom:7px; }
 .form-card { background:var(--surface-muted); align-self:start; }
 .stack-form { display:grid; gap:12px; }
 .stack-form label { display:grid; gap:6px; color:var(--label); font-size:10px; font-weight:700; }
+.field-label { display:inline-flex; align-items:center; gap:3px; }
+.required-mark { color:var(--danger-ink); font-weight:800; }
+.required-legend { display:flex; align-items:center; gap:4px; margin:0 0 12px; color:var(--muted); font-size:10px; font-weight:600; }
 .stack-form input,.stack-form textarea,.stack-form select { width:100%; border:1px solid var(--input-border); border-radius:8px; background:var(--input-bg); outline:none; padding:10px 11px; color:var(--input-ink); font-size:11px; font-weight:400; }
 .stack-form input.visually-hidden { width:1px; height:1px; padding:0; border:0; }
 .stack-form input[type="checkbox"] { width:16px; height:16px; padding:0; border:0; background:transparent; accent-color:var(--blue); }

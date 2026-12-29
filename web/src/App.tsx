@@ -3,6 +3,7 @@ import type { User } from 'oidc-client-ts'
 import { api, formatPrice, type AccountProfile, type Assignment, type CatalogProduct, type Dealer, type DealerDetail, type Principal, type Product } from './api'
 import { authManager } from './auth'
 import { ManufacturerProductPanel, ProductDetailWorkspace } from './ManufacturerProducts'
+import { FieldLabel, RequiredLegend } from './RequiredMark'
 import { applyTheme, getPreferredTheme, persistTheme, type Theme } from './theme'
 import './App.css'
 
@@ -556,9 +557,10 @@ function ManufacturerWorkspace({
             <div className="form-card">
               <h3>Create a dealer account</h3>
               <p className="muted small-text">Create the dealer record, then provision its login in Keycloak.</p>
+              <RequiredLegend />
               <form className="stack-form" onSubmit={(event) => void createDealer(event)}>
-                <label>Dealer name<input value={dealerName} onChange={(event) => setDealerName(event.target.value)} required maxLength={200} placeholder="Example: Northside Distributors" /></label>
-                <label>Dealer code<input value={dealerCode} onChange={(event) => setDealerCode(event.target.value)} required maxLength={80} placeholder="DLR-001" /></label>
+                <label><FieldLabel required>Dealer name</FieldLabel><input value={dealerName} onChange={(event) => setDealerName(event.target.value)} required maxLength={200} placeholder="Example: Northside Distributors" /></label>
+                <label><FieldLabel required>Dealer code</FieldLabel><input value={dealerCode} onChange={(event) => setDealerCode(event.target.value)} required maxLength={80} placeholder="DLR-001" /></label>
                 <button className="button primary" disabled={busy || !dealerCreateReady}>Create dealer</button>
               </form>
             </div>
@@ -606,7 +608,8 @@ function ManufacturerWorkspace({
                 <EmptyState title="Add an enabled dealer and product first" detail="Assignments require both an enabled dealer and an active product." />
               ) : (
                 <div className="stack-form">
-                  <label>Dealer
+                  <RequiredLegend />
+                  <label><FieldLabel required>Dealer</FieldLabel>
                     <select
                       value={selectedDealerId}
                       onChange={(event) => {
@@ -921,12 +924,13 @@ function ProfileWorkspace({
           <div className="form-card">
             <h3>Account details</h3>
             <p className="muted small-text">Username is locked. Nickname is optional and appears in the welcome message after login.</p>
+            <RequiredLegend />
             <div className="stack-form">
-              <label>Username<input value={profile?.username ?? ''} readOnly disabled /></label>
-              <label>Nickname<input value={nickname} onChange={(event) => setNickname(event.target.value)} maxLength={80} placeholder="Shown after login if set" /></label>
-              <label>First name<input value={firstName} onChange={(event) => setFirstName(event.target.value)} required maxLength={255} /></label>
-              <label>Last name<input value={lastName} onChange={(event) => setLastName(event.target.value)} maxLength={255} /></label>
-              <label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={255} /></label>
+              <label><FieldLabel>Username</FieldLabel><input value={profile?.username ?? ''} readOnly disabled /></label>
+              <label><FieldLabel>Nickname</FieldLabel><input value={nickname} onChange={(event) => setNickname(event.target.value)} maxLength={80} placeholder="Shown after login if set" /></label>
+              <label><FieldLabel required>First name</FieldLabel><input value={firstName} onChange={(event) => setFirstName(event.target.value)} required maxLength={255} /></label>
+              <label><FieldLabel>Last name</FieldLabel><input value={lastName} onChange={(event) => setLastName(event.target.value)} maxLength={255} /></label>
+              <label><FieldLabel required>Email</FieldLabel><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={255} /></label>
               <button className="button primary" disabled={busy || !profileDirty || !profileReady}>Save profile</button>
             </div>
           </div>
