@@ -4,15 +4,108 @@ export interface Principal {
   dealerId: string | null
   dealerName: string | null
   dealerCode: string | null
+  dealerActive: boolean | null
 }
 
-export interface Product {
+export interface AccountProfile {
+  username: string
+  firstName: string
+  lastName: string
+  nickname: string
+  email: string
+  pictureDataUrl: string | null
+}
+
+export type DiscountType = 'NONE' | 'PERCENT' | 'AMOUNT'
+
+export interface CatalogProduct {
   id: string
   sku: string
   name: string
   description: string
   price: string
   currency: string
+  discountType: DiscountType
+  discountValue: string
+  finalPrice: string
+  imageDataUrl: string | null
+}
+
+export interface Product extends CatalogProduct {
+  shortSummary: string
+  category: string
+  unit: string
+  minOrderQty: number
+  hsnCode: string
+  gstPercent: string
+  discountType: DiscountType
+  discountValue: string
+  finalPrice: string
+  active: boolean
+  hasImage: boolean
+}
+
+export interface ProductDraft {
+  sku: string
+  name: string
+  description: string
+  shortSummary: string
+  category: string
+  unit: string
+  minOrderQty: string
+  hsnCode: string
+  gstPercent: string
+  price: string
+  currency: string
+  discountType: DiscountType
+  discountValue: string
+}
+
+export const emptyProductDraft = (): ProductDraft => ({
+  sku: '',
+  name: '',
+  description: '',
+  shortSummary: '',
+  category: '',
+  unit: '',
+  minOrderQty: '1',
+  hsnCode: '',
+  gstPercent: '0',
+  price: '',
+  currency: 'INR',
+  discountType: 'NONE',
+  discountValue: '0',
+})
+
+export function productToDraft(product: Product): ProductDraft {
+  return {
+    sku: product.sku,
+    name: product.name,
+    description: product.description,
+    shortSummary: product.shortSummary,
+    category: product.category,
+    unit: product.unit,
+    minOrderQty: String(product.minOrderQty),
+    hsnCode: product.hsnCode,
+    gstPercent: product.gstPercent,
+    price: product.price,
+    currency: product.currency,
+    discountType: product.discountType,
+    discountValue: product.discountValue,
+  }
+}
+
+export function draftFinalPrice(draft: Pick<ProductDraft, 'price' | 'discountType' | 'discountValue'>): string | null {
+  const price = Number(draft.price)
+  const discount = Number(draft.discountValue)
+  if (!Number.isFinite(price) || price < 0) return null
+  if (draft.discountType === 'PERCENT' && Number.isFinite(discount)) {
+    return Math.max(0, price - (price * discount) / 100).toFixed(2)
+  }
+  if (draft.discountType === 'AMOUNT' && Number.isFinite(discount)) {
+    return Math.max(0, price - discount).toFixed(2)
+  }
+  return price.toFixed(2)
 }
 
 export interface Dealer {
@@ -22,11 +115,31 @@ export interface Dealer {
   active: boolean
 }
 
+export interface DealerAssignedProduct {
+  assignedAt: string
+  id: string
+  sku: string
+  name: string
+  category: string
+  price: string
+  currency: string
+  discountType: DiscountType
+  discountValue: string
+  finalPrice: string
+  imageDataUrl: string | null
+  active: boolean
+}
+
+export interface DealerDetail extends Dealer {
+  createdAt: string
+  assignedProducts: DealerAssignedProduct[]
+}
+
 export interface Assignment {
   dealerId: string
   productId: string
   dealer: Pick<Dealer, 'id' | 'code' | 'name'>
-  product: Pick<Product, 'id' | 'sku' | 'name' | 'price' | 'currency'>
+  product: Pick<CatalogProduct, 'id' | 'sku' | 'name' | 'price' | 'currency'>
 }
 
 const apiUrl = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
@@ -40,7 +153,7 @@ export async function api<T>(
     ...options,
     headers: {
       Authorization: `Bearer ${token}`,
-      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.body && !(options.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
       ...options.headers,
     },
   })

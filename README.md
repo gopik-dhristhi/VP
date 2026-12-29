@@ -5,10 +5,15 @@ A browser-based catalog MVP for manufacturers and their dealers.
 ## Version 1 behavior
 
 - Each manufacturer is a tenant with a single authorized manufacturer account.
-- A manufacturer creates dealer records, products, and dealer-product assignments.
-- Product price is shared across dealers; only assigned products are returned to a dealer.
+- A manufacturer creates dealer records, products, and dealer-product assignments. On **Dealers**, the manufacturer can open a dealer to see its code, status, Keycloak dealer ID, created date, and assigned products, and can disable or enable the account. A disabled dealer cannot view the catalog. On **Assignments**, the manufacturer picks an enabled dealer, opens the product dropdown, searches for products, ticks them to add, and can use **Select all** before saving. The right-hand list shows the products assigned to that dealer.
+- A manufacturer can open a product, update its details, upload or change its image, set a percent or amount discount, and archive or unarchive it. Products are not deleted.
+- Product price is shared across dealers; only assigned products are returned to an enabled dealer. Archived products stay hidden from dealers. Disabled dealers cannot load the catalog.
+- Dealer catalog cards show the current manufacturer price. If a discount is set, the original price is shown struck through and the price after discount is shown beside it.
+- Uploaded product images appear on the manufacturer product list and in the dealer catalog. Products without an image keep the letter or placeholder fallback.
 - Dealer accounts are provisioned in Keycloak by the operator after the manufacturer creates the dealer record.
 - Keycloak authenticates users; the API verifies access tokens and enforces roles, tenant ownership, and dealer assignments.
+- Signed-in users can update their own name, nickname, email, and profile picture from **My Profile**. Username cannot be changed. After login, the header shows `Welcome` with the nickname when one is saved, otherwise the username.
+- The catalog supports light and dark mode. The theme switch is available on the sign-in page and in the signed-in header, and the chosen theme is remembered in the browser.
 - The dealer portal is online-only and view-only. Orders, quotations, mobile/offline access, variants, and configurable attributes are not implemented yet.
 
 ## Stack
@@ -56,15 +61,15 @@ Requirements: Node.js 22+, npm, and Docker.
    ./scripts/load-demo-catalog.sh
    ```
 
-   Default dummy SKUs: `PMP-100`, `PMP-110`, `VLV-200`, `PIP-010`, `MTR-050`.
+   Default dummy SKUs: `BTL-001`, `MTR-050`, `PIP-010`, `PMP-100`, `PMP-110`, `PMP-200`, `SEL-010`, `VLV-200`. The script also restores the saved product images, discounts, and catalog details. `SEL-010` has no image.
 
-   Re-running the script updates the same SKUs. To add one product:
+   Re-running the script updates the same SKUs and reloads their images. To add one product:
 
    ```sh
    ./scripts/load-demo-catalog.sh --sku PMP-200 --name "Valve kit" --price 2500.00 --description "Spare valve kit"
    ```
 
-   After loading products, sign in as `m-admin` and assign them to `DLR-001` in the manufacturer portal. `dealer-user` sees a product only after that assignment.
+   After loading products, sign in as `m-admin`, open **Assignments**, choose `DLR-001`, open the product dropdown, search or tick products to add, and save. Use **Select all** to tick every listed product. The assigned product list on the right shows what that dealer can see. `dealer-user` sees a product only after that assignment is saved.
 
    To load the dummy products and assign them to `DLR-001` in one step:
 
@@ -80,7 +85,9 @@ Requirements: Node.js 22+, npm, and Docker.
    npm run dev
    ```
 
-   Open <http://localhost:5173> and sign in through Keycloak as `m-admin` to manage products and assignments, or as `dealer-user` to view assigned products.
+   Open <http://localhost:5173> and sign in through Keycloak as `m-admin` to manage products and assignments, or as `dealer-user` to view assigned products. Use **My Profile** in the account menu to change your name, nickname, email, or profile picture. Username stays read-only. Use the theme switch to change between light and dark mode.
+
+After pulling schema changes, run `npm run db:push` so the `UserProfile` table exists. Profile name and email updates are written to Keycloak and stored in PostgreSQL. Profile pictures are stored in PostgreSQL. The API uses the local Keycloak admin credentials in `api/.env` to keep the signed-in user's Keycloak account in sync.
 
 The browser app requests `openid tenant-context`. The `tenant-context` scope adds `sub`, `tenant_id`, `dealer_id`, and `realm_access.roles` to the access token.
 
@@ -101,7 +108,7 @@ npm run db:push
 npm run dev
 ```
 
-`docker compose down -v` deletes the Postgres volume. Recreating Keycloak also drops local users, so run the bootstrap script again after Keycloak comes back up. The catalog script reloads dummy products without assigning them. Clear the browser session or use a private window if an old Keycloak login is still stored.
+`docker compose down -v` deletes the Postgres volume. Recreating Keycloak also drops local users, so run the bootstrap script again after Keycloak comes back up. The catalog script reloads dummy products and their images without assigning them. Clear the browser session or use a private window if an old Keycloak login is still stored.
 
 ### Manual manufacturer setup
 
@@ -130,14 +137,20 @@ Dealer IDs are authorization context, not secrets. The API still checks that the
 
 - `GET /health` — process health
 - `GET /api/me` — authenticated role and tenant context
+- `GET /api/me/profile`, `PUT /api/me/profile` — signed-in user's name, nickname, and email. Username is returned and cannot be updated.
+- `POST /api/me/profile/picture`, `DELETE /api/me/profile/picture` — upload or remove the signed-in user's profile picture
 - `GET /api/catalog` — only the authenticated dealer's assigned active products
 - `GET /api/admin/products`, `POST /api/admin/products`
-- `GET /api/admin/dealers`, `POST /api/admin/dealers`
-- `GET /api/admin/assignments`, `POST /api/admin/assignments`
+- `GET /api/admin/products/:id`, `PUT /api/admin/products/:id`
+- `POST /api/admin/products/:id/image`, `DELETE /api/admin/products/:id/image`
+- `POST /api/admin/products/:id/archive`, `POST /api/admin/products/:id/unarchive`
+- `GET /api/admin/dealers`, `POST /api/admin/dealers`, `GET /api/admin/dealers/:id`
+- `POST /api/admin/dealers/:id/disable`, `POST /api/admin/dealers/:id/enable`
+- `GET /api/admin/assignments`, `POST /api/admin/assignments`, `PUT /api/admin/assignments`
 - `DELETE /api/admin/assignments/:dealerId/:productId`
 
-Manufacturer product, dealer, and assignment changes are recorded in the tenant-scoped audit table.
+Manufacturer product, dealer, assignment, and profile changes are recorded in the tenant-scoped audit table. After pulling product catalog changes, run `npm run db:push` so the new product fields exist.
 
 ## Before production
 
-Replace local bootstrap credentials, configure HTTPS and production redirect origins, use managed secrets and database hosting, establish backups and restore testing, and complete security and load testing. The initial local Docker setup and the current workflow are development scaffolding, not production deployment configuration.
+Replace local bootstrap and Keycloak admin credentials, configure HTTPS and production redirect origins, use managed secrets and database hosting, establish backups and restore testing, and complete security and load testing. The initial local Docker setup and the current workflow are development scaffolding, not production deployment configuration. Use a dedicated Keycloak client with limited user-management rights instead of the local bootstrap admin account.
