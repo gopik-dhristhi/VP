@@ -3,7 +3,7 @@ import type { User } from 'oidc-client-ts'
 import { api, discountLabel, formatPrice, type AccountProfile, type Assignment, type CatalogProduct, type Dealer, type DealerDetail, type Principal, type Product } from './api'
 import { authManager } from './auth'
 import { CartPanel, ProductOrderControls } from './DealerCart'
-import { MAX_ORDER_LINES, readCart, summarizeCart, writeCart, type Cart } from './cart'
+import { MAX_ORDER_LINES, readCart, summarizeCart, writeCart, type Cart, type CartSummary } from './cart'
 import { OrdersPanel } from './Orders'
 import { useOrders } from './useOrders'
 import { ManufacturerProductPanel, ProductDetailWorkspace } from './ManufacturerProducts'
@@ -22,6 +22,8 @@ type AdminData = {
 }
 
 type Section = 'products' | 'dealers' | 'assignments' | 'orders'
+type DealerSection = 'products' | 'cart' | 'orders'
+type NavItem = { id: string; label: string; icon: IconName; count: number | string; highlight?: boolean; active: boolean; onSelect: () => void }
 
 function App() {
   const [user, setUser] = useState<User | null>(null)
@@ -43,6 +45,20 @@ function App() {
   const accountMenuRef = useRef<HTMLDetailsElement>(null)
   const [theme, setTheme] = useState<Theme>(() => getPreferredTheme())
   const adminOrders = useOrders('/api/admin/orders', user && principal?.role === 'manufacturer' ? user.access_token : null)
+  const dealerEnabled = principal !== null && principal.role !== 'manufacturer' && principal.dealerActive !== false
+  const dealerOrders = useOrders('/api/orders', user && dealerEnabled ? user.access_token : null)
+  const [dealerSection, setDealerSection] = useState<DealerSection>('products')
+  const [placedOrderId, setPlacedOrderId] = useState<string | null>(null)
+  const [storedCart, setStoredCart] = useState<{ key: string; cart: Cart } | null>(null)
+  const cartSummary = useMemo(() => summarizeCart(storedCart?.cart ?? {}, dealerProducts), [storedCart, dealerProducts])
+
+  useEffect(() => {
+    if (storedCart) writeCart(storedCart.key, storedCart.cart)
+  }, [storedCart])
+
+  const setCart = (update: Cart | ((current: Cart) => Cart)) => {
+    setStoredCart((current) => current && { key: current.key, cart: typeof update === 'function' ? update(current.cart) : update })
+  }
 
   useEffect(() => {
     applyTheme(theme)
@@ -116,6 +132,8 @@ function App() {
     } else if (currentPrincipal.dealerActive === false) {
       setDealerProducts([])
     } else {
+      const cartKey = `dealer-cart:${currentPrincipal.tenantId}:${currentPrincipal.dealerId ?? ''}`
+      setStoredCart((current) => (current?.key === cartKey ? current : { key: cartKey, cart: readCart(cartKey) }))
       setDealerProducts(await api<CatalogProduct[]>('/api/catalog', currentUser.access_token))
     }
   }, [])
@@ -235,8 +253,24 @@ function App() {
     window.scrollTo(0, 0)
   }
 
+  const refreshDealerCatalog = async () => {
+    setDealerProducts(await api<CatalogProduct[]>('/api/catalog', user.access_token))
+  }
+
+  const goToDealerSection = (next: DealerSection = dealerSection) => {
+    setPlacedOrderId(null)
+    setDealerSection(next)
+    if (next === 'orders') dealerOrders.reload()
+    if (next === 'cart' && dealerEnabled) void refreshDealerCatalog().catch(() => undefined)
+    setView('catalog')
+    setNavOpen(false)
+    setError('')
+    setNotice('')
+    window.scrollTo(0, 0)
+  }
+
   const brand = (
-    <a className="brand" href="/" aria-label="Dealer Catalog home" onClick={(event) => { event.preventDefault(); goToCatalog('products') }}>
+    <a className="brand" href="/" aria-label="Dealer Catalog home" onClick={(event) => { event.preventDefault(); if (isManufacturer) goToCatalog('products'); else goToDealerSection('products') }}>
       <BrandMark />
       <span className="brand-copy">
         <span>Dealer Catalog</span>
@@ -307,12 +341,23 @@ function App() {
   )
 
   const newOrderCount = adminOrders.orders?.filter((order) => order.status === 'SUBMITTED').length ?? 0
-  const navItems: { id: Section; label: string; icon: IconName; count: number | string; highlight?: boolean }[] = [
+  const manufacturerNav: { id: Section; label: string; icon: IconName; count: number | string; highlight?: boolean }[] = [
     { id: 'products', label: 'Products', icon: 'products', count: data.products.filter((product) => product.active).length },
     { id: 'dealers', label: 'Dealers', icon: 'dealers', count: data.dealers.filter((dealer) => dealer.active).length },
     { id: 'assignments', label: 'Assignments', icon: 'assignments', count: data.assignments.length },
     { id: 'orders', label: 'Orders', icon: 'orders', count: newOrderCount > 0 ? `${newOrderCount} new` : adminOrders.orders?.length ?? 0, highlight: newOrderCount > 0 },
   ]
+  const cartCount = cartSummary.lines.length
+  const dealerNav: { id: DealerSection; label: string; icon: IconName; count: number | string; highlight?: boolean }[] = [
+    { id: 'products', label: 'Products', icon: 'products', count: dealerProducts.length },
+    { id: 'cart', label: 'Cart', icon: 'cart', count: cartCount, highlight: cartCount > 0 },
+    { id: 'orders', label: 'My Orders', icon: 'orders', count: dealerOrders.orders?.length ?? 0 },
+  ]
+  const navItems: NavItem[] = isManufacturer
+    ? manufacturerNav.map((item) => ({ ...item, active: view !== 'profile' && section === item.id, onSelect: () => goToCatalog(item.id) }))
+    : dealerEnabled
+      ? dealerNav.map((item) => ({ ...item, active: view !== 'profile' && dealerSection === item.id, onSelect: () => goToDealerSection(item.id) }))
+      : []
 
   const content = view === 'profile' ? (
     <ProfileWorkspace
@@ -328,7 +373,7 @@ function App() {
         setNotice(message)
         window.setTimeout(() => setNotice(''), 3000)
       }}
-      onBack={() => goToCatalog()}
+      onBack={() => (isManufacturer ? goToCatalog() : goToDealerSection())}
     />
   ) : view === 'dealer' && selectedDealerId && isManufacturer ? (
     <DealerDetailWorkspace
@@ -407,70 +452,59 @@ function App() {
       setQuery={setQuery}
       alerts={alerts}
       token={user.access_token}
-      cartKey={`dealer-cart:${principal.tenantId}:${principal.dealerId ?? ''}`}
-      dealerName={principal.dealerName ?? ''}
-      onRefreshCatalog={async () => {
-        setDealerProducts(await api<CatalogProduct[]>('/api/catalog', user.access_token))
+      section={dealerSection}
+      onOpenSection={goToDealerSection}
+      summary={cartSummary}
+      setCart={setCart}
+      dealerOrders={dealerOrders}
+      placedOrderId={placedOrderId}
+      onOrderPlaced={(orderId) => {
+        setCart({})
+        dealerOrders.reload()
+        setPlacedOrderId(orderId)
+        setDealerSection('orders')
+        window.scrollTo({ top: 0 })
       }}
+      dealerName={principal.dealerName ?? ''}
+      onRefreshCatalog={refreshDealerCatalog}
     />
   )
 
-  const footer = <footer className="footer">Catalog data is provided by your manufacturer. Orders are subject to manufacturer confirmation.</footer>
-
-  if (isManufacturer) {
-    return (
-      <div className="app-shell admin-shell">
-        <div className="mobile-bar">
-          <button className="icon-button" type="button" aria-label="Open navigation" aria-expanded={navOpen} aria-controls="sidebar" onClick={() => setNavOpen(true)}>
-            <Icon name="menu" />
-          </button>
-          {brand}
-        </div>
-        {navOpen && <button className="nav-backdrop" type="button" aria-label="Close navigation" onClick={() => setNavOpen(false)} />}
-        <aside id="sidebar" className={`sidebar${navOpen ? ' open' : ''}`}>
-          <div className="sidebar-head">
-            {brand}
-            <button className="icon-button sidebar-close" type="button" aria-label="Close navigation" onClick={() => setNavOpen(false)}><Icon name="close" /></button>
-          </div>
-          <nav className="sidebar-nav" aria-label="Catalog management">
-            <p className="sidebar-label">Catalog</p>
-            {navItems.map((item) => {
-              const active = view !== 'profile' && section === item.id
-              return (
-                <button key={item.id} type="button" className={`nav-item${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined} onClick={() => goToCatalog(item.id)}>
-                  <Icon name={item.icon} />
-                  <span>{item.label}</span>
-                  <span className={`nav-count${item.highlight ? ' highlight' : ''}`}>{item.count}</span>
-                </button>
-              )
-            })}
-          </nav>
-          <div className="sidebar-foot">
-            <ThemeToggle theme={theme} onToggle={toggleTheme} withLabel />
-            {accountMenu}
-          </div>
-        </aside>
-        <div className="admin-main">
-          <main className="workspace">{content}</main>
-          {footer}
-        </div>
-      </div>
-    )
-  }
-
   return (
-    <div className="app-shell dealer-shell">
-      <header className="topbar">
-        <div className="topbar-inner">
+    <div className="app-shell admin-shell">
+      <div className="mobile-bar">
+        <button className="icon-button" type="button" aria-label="Open navigation" aria-expanded={navOpen} aria-controls="sidebar" onClick={() => setNavOpen(true)}>
+          <Icon name="menu" />
+        </button>
+        {brand}
+      </div>
+      {navOpen && <button className="nav-backdrop" type="button" aria-label="Close navigation" onClick={() => setNavOpen(false)} />}
+      <aside id="sidebar" className={`sidebar${navOpen ? ' open' : ''}`}>
+        <div className="sidebar-head">
           {brand}
-          <div className="topbar-actions">
-            <ThemeToggle theme={theme} onToggle={toggleTheme} />
-            {accountMenu}
-          </div>
+          <button className="icon-button sidebar-close" type="button" aria-label="Close navigation" onClick={() => setNavOpen(false)}><Icon name="close" /></button>
         </div>
-      </header>
-      <main className="workspace">{content}</main>
-      {footer}
+        {navItems.length > 0 && (
+          <nav className="sidebar-nav" aria-label={isManufacturer ? 'Catalog management' : 'Dealer workspace'}>
+            <p className="sidebar-label">Catalog</p>
+            {navItems.map((item) => (
+              <button key={item.id} type="button" className={`nav-item${item.active ? ' active' : ''}`} aria-current={item.active ? 'page' : undefined} onClick={item.onSelect}>
+                <Icon name={item.icon} />
+                <span>{item.label}</span>
+                <span className={`nav-count${item.highlight ? ' highlight' : ''}`}>{item.count}</span>
+              </button>
+            ))}
+          </nav>
+        )}
+        <div className="sidebar-foot">
+          <ThemeToggle theme={theme} onToggle={toggleTheme} withLabel />
+          {accountMenu}
+        </div>
+      </aside>
+      <div className="admin-main">
+        <main className="workspace">{content}</main>
+        <footer className="footer">Catalog data is provided by your manufacturer. Orders are subject to manufacturer confirmation.</footer>
+      </div>
     </div>
   )
 }
@@ -897,7 +931,13 @@ function DealerWorkspace({
   setQuery,
   alerts,
   token,
-  cartKey,
+  section,
+  onOpenSection,
+  summary,
+  setCart,
+  dealerOrders,
+  placedOrderId,
+  onOrderPlaced,
   dealerName,
   onRefreshCatalog,
 }: {
@@ -906,24 +946,20 @@ function DealerWorkspace({
   setQuery: (value: string) => void
   alerts: ReactNode
   token: string
-  cartKey: string
+  section: DealerSection
+  onOpenSection: (next: DealerSection) => void
+  summary: CartSummary
+  setCart: (update: Cart | ((current: Cart) => Cart)) => void
+  dealerOrders: ReturnType<typeof useOrders>
+  placedOrderId: string | null
+  onOrderPlaced: (orderId: string) => void
   dealerName: string
   onRefreshCatalog: () => Promise<void>
 }) {
-  type DealerSection = 'products' | 'cart' | 'orders'
   const [layout, setLayout] = useState<'grid' | 'list'>('grid')
   const visibleProducts = useMemo(() => filterProducts(products, query), [products, query])
-  const [section, setSection] = useState<DealerSection>('products')
-  const [cart, setCart] = useState<Cart>(() => readCart(cartKey))
-  const [placedOrderId, setPlacedOrderId] = useState<string | null>(null)
   const [orderQuery, setOrderQuery] = useState('')
-  const { orders, loadError: ordersError, reload: reloadOrders } = useOrders('/api/orders', token)
-  const summary = useMemo(() => summarizeCart(cart, products), [cart, products])
   const cartQuantities = useMemo(() => new Map(summary.lines.map((line) => [line.product.id, line.quantity])), [summary])
-
-  useEffect(() => {
-    writeCart(cartKey, cart)
-  }, [cartKey, cart])
 
   const setQuantity = (productId: string, quantity: number) => {
     setCart((current) => ({ ...current, [productId]: quantity }))
@@ -935,13 +971,6 @@ function DealerWorkspace({
       delete next[productId]
       return next
     })
-  }
-
-  const openSection = (next: DealerSection) => {
-    setPlacedOrderId(null)
-    setSection(next)
-    if (next === 'orders') reloadOrders()
-    if (next === 'cart') void onRefreshCatalog().catch(() => undefined)
   }
 
   const blockedReason = (product: CatalogProduct) => {
@@ -960,18 +989,6 @@ function DealerWorkspace({
     <>
       <PageHeader title={heading[0]} description={heading[1]} />
       {alerts}
-      <div className="dealer-nav">
-        <Segmented
-          label="Dealer workspace"
-          value={section}
-          onChange={openSection}
-          options={[
-            { value: 'products', label: 'Products' },
-            { value: 'cart', label: 'Cart', count: summary.lines.length || undefined },
-            { value: 'orders', label: 'My Orders' },
-          ]}
-        />
-      </div>
 
       {section === 'cart' && (
         <CartPanel
@@ -981,15 +998,9 @@ function DealerWorkspace({
           onQuantity={setQuantity}
           onRemove={removeFromCart}
           onClearUnavailable={() => setCart(Object.fromEntries(summary.lines.map((line) => [line.product.id, line.quantity])))}
-          onBrowse={() => openSection('products')}
+          onBrowse={() => onOpenSection('products')}
           onRefreshCatalog={onRefreshCatalog}
-          onPlaced={(order) => {
-            setCart({})
-            reloadOrders()
-            setPlacedOrderId(order.id)
-            setSection('orders')
-            window.scrollTo({ top: 0 })
-          }}
+          onPlaced={(order) => onOrderPlaced(order.id)}
         />
       )}
 
@@ -998,9 +1009,9 @@ function DealerWorkspace({
           key={placedOrderId ?? 'list'}
           role="dealer"
           token={token}
-          orders={orders}
-          loadError={ordersError}
-          onReload={reloadOrders}
+          orders={dealerOrders.orders}
+          loadError={dealerOrders.loadError}
+          onReload={dealerOrders.reload}
           query={orderQuery}
           toolbar={<SearchBox value={orderQuery} onChange={setOrderQuery} label="Search orders" placeholder="Search by order or PO number" />}
           placedOrderId={placedOrderId}
@@ -1047,7 +1058,7 @@ function DealerWorkspace({
                     inCart={cartQuantities.get(product.id)}
                     blockedReason={blockedReason(product)}
                     onAdd={(quantity) => setQuantity(product.id, quantity)}
-                    onViewCart={() => openSection('cart')}
+                    onViewCart={() => onOpenSection('cart')}
                   />
                 </div>
               </article>

@@ -44,14 +44,6 @@
 .admin-main .workspace { width: 100%; max-width: 1280px; margin: 0 auto; padding: 32px 36px 48px; flex: 1; }
 .footer { padding: 16px 36px; border-top: 1px solid var(--line); color: var(--faint); font-size: 12.5px; }
 
-/* Dealer shell */
-.dealer-shell { min-height: 100vh; display: flex; flex-direction: column; }
-.topbar { position: sticky; top: 0; z-index: 20; background: var(--surface); border-bottom: 1px solid var(--line); }
-.topbar-inner { width: min(1280px, 100%); margin: 0 auto; height: 64px; padding: 0 32px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.topbar-actions { display: flex; align-items: center; gap: 8px; }
-.dealer-shell .workspace { width: min(1280px, 100%); margin: 0 auto; padding: 32px 32px 48px; flex: 1; }
-.dealer-shell .footer { width: min(1280px, 100%); margin: 0 auto; padding: 16px 32px; }
-
 /* Account menu */
 .account-menu { position: relative; }
 .account-menu-trigger { display: flex; align-items: center; gap: 10px; padding: 6px; border-radius: 8px; cursor: pointer; list-style: none; }
@@ -216,9 +208,7 @@
 .detail-grid dd.sku, .detail-grid dd.dealer-id { font-size: 13px; color: var(--ink); }
 .detail-section { display: grid; gap: 14px; margin-top: 32px; }
 .settings { max-width: 960px; }
-.dealer-shell .settings { max-width: none; padding: 0 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
 .settings-row { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: 40px; padding: 28px 0; border-top: 1px solid var(--line); }
-.dealer-shell .settings-row:first-child { border-top: 0; }
 .settings-copy { display: grid; gap: 6px; align-content: start; }
 .settings-copy .required-legend { margin: 6px 0 0; }
 .profile-picture-card { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
@@ -249,7 +239,6 @@
 .dealer-products-list .dealer-price-row { grid-column: 2; grid-row: 1 / span 3; align-self: center; flex-direction: row-reverse; align-items: center; margin: 0; }
 
 /* Cart and orders */
-.dealer-nav { margin-bottom: 20px; }
 .product-order-controls { display: grid; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .product-order-meta { color: var(--muted); font-size: 12.5px; }
 .product-order-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; }
@@ -311,7 +300,6 @@
 .order-info dd { color: var(--ink); font-weight: 500; white-space: pre-wrap; overflow-wrap: anywhere; }
 .order-status-hint { margin-top: 6px; color: var(--ink-2); font-weight: 550; }
 .order-progress { list-style: none; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 0 0 20px; padding: 18px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
-.dealer-shell .order-progress { background: var(--surface); }
 .order-step { position: relative; display: grid; justify-items: center; align-content: start; gap: 8px; padding: 0 6px; color: var(--muted); font-size: 13px; text-align: center; }
 .order-step + .order-step::before { content: ''; position: absolute; top: 13px; right: calc(50% + 18px); width: calc(100% - 36px); height: 2px; background: var(--line); }
 .order-step-done + .order-step::before { background: var(--accent); }
@@ -336,7 +324,6 @@
 .alert.success { color: var(--ok); background: var(--ok-soft); border-color: var(--ok-line); }
 .empty-state { min-height: 240px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 40px 20px; border: 1px dashed var(--line-strong); border-radius: 12px; text-align: center; }
 .empty-icon { width: 44px; height: 44px; display: grid; place-items: center; margin-bottom: 6px; border-radius: 50%; background: var(--hover); color: var(--muted); }
-.dealer-shell .empty-state { background: var(--surface); }
 .empty-state strong { font-size: 15px; font-weight: 600; }
 .empty-state p { max-width: 360px; color: var(--muted); font-size: 13.5px; }
 .empty-state .button { margin-top: 10px; }
@@ -365,6 +352,10 @@
 .login-mobile-brand { display: none; margin-bottom: 20px; }
 .login-footnote { text-align: center; color: var(--faint); font-size: 12.5px; }
 
+@media (max-width: 1280px) {
+  .checkout-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
 @media (max-width: 1100px) {
   .product-form-page { grid-template-columns: minmax(0, 1fr); }
   .product-form-page .product-form-side { position: static; order: -1; }
@@ -373,7 +364,6 @@
   .assignment-layout { grid-template-columns: minmax(0, 1fr); }
   .assignment-form { position: static; }
   .hide-md { display: none; }
-  .checkout-layout { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 860px) {
@@ -384,8 +374,8 @@
   .sidebar-close { display: grid; }
   .nav-backdrop { position: fixed; z-index: 35; inset: 0; display: block; border: 0; background: var(--overlay); }
   .admin-main { min-height: calc(100vh - 60px); margin: 0; border: 0; border-radius: 0; box-shadow: none; }
-  .admin-main .workspace, .dealer-shell .workspace { padding: 24px 20px 40px; }
-  .topbar-inner, .footer, .dealer-shell .footer { padding-left: 20px; padding-right: 20px; }
+  .admin-main .workspace { padding: 24px 20px 40px; }
+  .footer { padding-left: 20px; padding-right: 20px; }
   .detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .settings-row { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .login-page { grid-template-columns: minmax(0, 1fr); }
@@ -396,7 +386,7 @@
 
 @media (max-width: 600px) {
   h1 { font-size: 22px; }
-  .hide-sm, .row-summary, .topbar .account-menu-name, .data-table .row-go { display: none; }
+  .hide-sm, .row-summary, .data-table .row-go { display: none; }
   .toolbar .search-box, .section-head .search-box { width: 100%; }
   .dealer-toolbar { flex-wrap: nowrap; }
   .dealer-toolbar .search-box { flex: 1; width: auto; }
@@ -405,14 +395,11 @@
   .row-link { white-space: normal; }
   .form-grid, .detail-grid { grid-template-columns: minmax(0, 1fr); }
   .product-form-page .form-section, .product-form-page .product-image-card { padding: 16px; }
-  .dealer-shell .settings { padding: 0 16px; }
   .dealer-products-list .dealer-product-body { grid-template-columns: minmax(0, 1fr); padding: 12px 14px; }
   .dealer-products-list .dealer-price-row { grid-column: 1; grid-row: auto; flex-direction: row; margin-top: 6px; }
   .dealer-products-list .catalog-placeholder { width: 88px; }
   .drawer-header, .drawer-content { padding-left: 16px; padding-right: 16px; }
   .drawer .form-footer { margin-left: -16px; margin-right: -16px; padding-left: 16px; padding-right: 16px; }
-  .dealer-nav .segmented { display: flex; }
-  .dealer-nav .segmented button { flex: 1; justify-content: center; padding: 0 8px; white-space: nowrap; }
   .dealer-products-list .product-order-controls { grid-column: 1; grid-row: auto; justify-items: stretch; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
   .orders-panel > .toolbar .search-box { width: 100%; }
   .order-filters label { flex-basis: calc(50% - 6px); max-width: none; }
