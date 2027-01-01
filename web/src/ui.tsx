@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { formatPrice, type CatalogProduct } from './api'
+import { formatPrice, hasPriceDiscount, type CatalogProduct } from './api'
 
 const iconPaths = {
   products: 'M21 8 12 3 3 8v8l9 5 9-5V8ZM3 8l9 5 9-5M12 13v8',
@@ -178,11 +178,11 @@ export function StatusPill({ active, activeLabel = 'Active', inactiveLabel }: { 
   return <span className={`status-pill${active ? '' : ' archived'}`}>{active ? activeLabel : inactiveLabel}</span>
 }
 
-export function Price({ product }: { product: Pick<CatalogProduct, 'price' | 'finalPrice' | 'currency' | 'discountType'> }) {
+export function Price({ product }: { product: Pick<CatalogProduct, 'price' | 'finalPrice' | 'currency'> }) {
   return (
     <span className="price-stack">
       <strong className="price">{formatPrice(product.finalPrice, product.currency)}</strong>
-      {product.discountType !== 'NONE' && <s className="original-price">{formatPrice(product.price, product.currency)}</s>}
+      {hasPriceDiscount(product) && <s className="original-price">{formatPrice(product.price, product.currency)}</s>}
     </span>
   )
 }

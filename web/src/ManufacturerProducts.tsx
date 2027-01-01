@@ -142,7 +142,7 @@ export function ManufacturerProductPanel({
     <>
       <PageHeader
         title="Products"
-        description="Manage the products and prices your dealers see."
+        description="Manage the products, catalog prices, and discounts your dealers see."
         actions={(
           <>
             <ProductExportMenu products={products} />
@@ -221,7 +221,7 @@ export function ManufacturerProductPanel({
       <Drawer
         open={creating}
         title="Add a product"
-        description="The product price is shared by all dealers assigned to it."
+        description="This catalog price is the default. You can set a different price for each dealer."
         error={submitted ? error : ''}
         onClose={() => setCreating(false)}
       >

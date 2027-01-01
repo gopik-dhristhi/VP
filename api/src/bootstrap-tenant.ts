@@ -21,7 +21,7 @@ try {
     }
     console.log(`Tenant "${existing.name}" already exists.`)
   } else {
-    await prisma.tenant.create({ data: { id, name, manufacturerSub } })
+    await prisma.tenant.create({ data: { id, name, manufacturerSub, slug: id, onboardingEnabled: true } })
     console.log(`Created tenant "${name}" (${id}).`)
   }
 } finally {

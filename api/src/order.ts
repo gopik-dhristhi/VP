@@ -71,7 +71,10 @@ function fromCents(cents: bigint) {
 export type OrderProduct = Pick<
   Product,
   'id' | 'sku' | 'name' | 'unit' | 'hsnCode' | 'minOrderQty' | 'gstPercent' | 'price' | 'currency' | 'discountType' | 'discountValue'
->
+> & {
+  dealerDiscountType: DiscountType
+  dealerDiscountValue: Prisma.Decimal
+}
 
 export interface PricedOrderLine {
   productId: string
@@ -83,6 +86,8 @@ export interface PricedOrderLine {
   listPrice: Prisma.Decimal
   discountType: DiscountType
   discountValue: Prisma.Decimal
+  dealerDiscountType: DiscountType
+  dealerDiscountValue: Prisma.Decimal
   unitPrice: Prisma.Decimal
   gstPercent: Prisma.Decimal
   lineSubtotal: Prisma.Decimal
@@ -123,7 +128,12 @@ export function priceOrder(items: { productId: string; quantity: number }[], pro
 
     const quantity = BigInt(item.quantity)
     const listCents = toCents(product.price)
-    const unitCents = toCents(computeFinalPrice(product.price, product.discountType, product.discountValue))
+    const afterProductDiscount = computeFinalPrice(product.price, product.discountType, product.discountValue)
+    const unitCents = toCents(computeFinalPrice(
+      new Prisma.Decimal(afterProductDiscount),
+      product.dealerDiscountType,
+      product.dealerDiscountValue,
+    ))
     const lineSubtotal = unitCents * quantity
     // gstPercent is stored with 2 decimals, so cents of a percent is basis points.
     const tax = (lineSubtotal * toCents(product.gstPercent) + 5_000n) / 10_000n
@@ -142,6 +152,8 @@ export function priceOrder(items: { productId: string; quantity: number }[], pro
       listPrice: product.price,
       discountType: product.discountType,
       discountValue: product.discountValue,
+      dealerDiscountType: product.dealerDiscountType,
+      dealerDiscountValue: product.dealerDiscountValue,
       unitPrice: fromCents(unitCents),
       gstPercent: product.gstPercent,
       lineSubtotal: fromCents(lineSubtotal),
@@ -231,6 +243,8 @@ export function toOrderDetail(order: OrderDetailRecord) {
       listPrice: item.listPrice.toFixed(2),
       discountType: item.discountType,
       discountValue: item.discountValue.toFixed(2),
+      dealerDiscountType: item.dealerDiscountType,
+      dealerDiscountValue: item.dealerDiscountValue.toFixed(2),
       unitPrice: item.unitPrice.toFixed(2),
       gstPercent: item.gstPercent.toFixed(2),
       lineSubtotal: item.lineSubtotal.toFixed(2),
