@@ -4,7 +4,8 @@ A browser-based catalog MVP for manufacturers and their dealers.
 
 ## Version 1 behavior
 
-- Each manufacturer is a tenant with a single authorized manufacturer account.
+- Each manufacturer is a tenant with a single authorized manufacturer account. A manufacturer can register from the sign-in page, choose a manufacturer ID, and sign in immediately. No review is required for a new manufacturer right now.
+- When a dealer registers, the dealer selects the manufacturer ID they want to join.
 - A manufacturer creates dealer records, products, and dealer-product assignments. On **Dealers**, the manufacturer can open a dealer to see its code, status, Keycloak dealer ID, created date, and assigned products, and can disable or enable the account. A disabled dealer cannot view the catalog. On **Assignments**, the manufacturer picks an enabled dealer, opens the product dropdown, searches for products, ticks them to add, and can use **Select all** before saving. The right-hand list shows the products assigned to that dealer.
 - The manufacturer workspace uses a sidebar for **Products**, **Dealers**, **Applications**, **Assignments**, and **Orders**. Use **Add product** or **Add dealer** to open the create form. The dealer workspace uses the same sidebar layout for **Products**, **Cart**, and **My Orders**.
 - A manufacturer can open a product, update its details, upload or change its image, set a percent or amount discount, and archive or unarchive it. Products are not deleted. The product list shows the most recently added or updated products first.
@@ -13,7 +14,7 @@ A browser-based catalog MVP for manufacturers and their dealers.
 - Assigned products are returned to an enabled dealer with that dealer’s list price. Product discount is applied first, then the dealer discount. Archived products stay hidden from dealers. Disabled dealers cannot load the catalog.
 - Dealer catalog cards show the dealer’s current list price. If a product or dealer discount is set, that list price is shown struck through and the price after both discounts is shown beside it.
 - Uploaded product images appear on the manufacturer product list and in the dealer catalog. Products without an image keep the letter or placeholder fallback.
-- Dealer accounts can be provisioned in Keycloak by the operator after the manufacturer creates the dealer record. A dealer can also register from the sign-in page, choose a password, and wait for the manufacturer to approve the request. After approval the dealer signs in with that email and password. The catalog stays empty until products are assigned.
+- Dealer accounts can be provisioned in Keycloak by the operator after the manufacturer creates the dealer record. A dealer can also register from the sign-in page, select a manufacturer ID, choose a password, and wait for that manufacturer to approve the request. After approval the dealer signs in with that email and password. The catalog stays empty until products are assigned.
 - Keycloak authenticates users; the API verifies access tokens and enforces roles, tenant ownership, and dealer assignments.
 - Signed-in users can update their own name, nickname, email, and profile picture from **My Profile**. Username cannot be changed. After login, the area under the Dealer Catalog name shows `Welcome` with the nickname when one is saved, otherwise the username.
 - The catalog supports light and dark mode. The theme switch is available on the sign-in page and in the sidebar, and the chosen theme is remembered in the browser.
@@ -90,9 +91,9 @@ Requirements: Node.js 22+, npm, and Docker.
    npm run dev
    ```
 
-   Open <http://localhost:5173> and choose **Sign in** to continue through Keycloak as `m-admin` to manage products and assignments, or as `dealer-user` to view assigned products. Choose **Register as a dealer** to submit a registration request. Use **My Profile** in the account menu to change your name, nickname, email, or profile picture. Username stays read-only. Use the theme switch to change between light and dark mode.
+   Open <http://localhost:5173> and choose **Sign in** to continue through Keycloak as `m-admin` to manage products and assignments, or as `dealer-user` to view assigned products. Choose **Register as a manufacturer** to create a new manufacturer account, or **Register as a dealer** to submit a registration request. Use **My Profile** in the account menu to change your name, nickname, email, or profile picture. Username stays read-only. Use the theme switch to change between light and dark mode.
 
-   To try dealer registration, choose **Register as a dealer** on the sign-in page, submit the form, then sign in as `m-admin` and review the request under **Applications**. After approval, the dealer can sign in with the email and password from the registration form.
+   To try manufacturer registration, choose **Register as a manufacturer**, create the account, then sign in with that email and password. The new manufacturer ID is shown after registration and on **Dealers**. To try dealer registration, choose **Register as a dealer**, select a manufacturer ID such as `manufacturer-demo`, submit the form, then sign in as that manufacturer and review the request under **Applications**. After approval, the dealer can sign in with the email and password from the registration form.
 
 After pulling schema changes, run `npm run db:push` so the `UserProfile` table exists. Profile name and email updates are written to Keycloak and stored in PostgreSQL. Profile pictures are stored in PostgreSQL. The API uses the local Keycloak admin credentials in `api/.env` to keep the signed-in user's Keycloak account in sync.
 
@@ -154,7 +155,8 @@ Dealer IDs are authorization context, not secrets. The API still checks that the
 - `GET /api/admin/products/:id`, `PUT /api/admin/products/:id`
 - `POST /api/admin/products/:id/image`, `DELETE /api/admin/products/:id/image`
 - `POST /api/admin/products/:id/archive`, `POST /api/admin/products/:id/unarchive`
-- `GET /api/onboard`, `POST /api/onboard/applications`, `POST /api/onboard/activate` — public dealer registration
+- `POST /api/onboard/manufacturers` — public manufacturer self-registration
+- `GET /api/onboard`, `POST /api/onboard/applications`, `POST /api/onboard/activate` — public dealer registration. Applications must include the manufacturer ID.
 - `GET /api/admin/onboarding`, `PUT /api/admin/onboarding` — whether dealer applications are open
 - `GET /api/admin/dealer-applications`, `GET /api/admin/dealer-applications/:id`, `POST /api/admin/dealer-applications/:id/approve`, `POST /api/admin/dealer-applications/:id/reject`, `POST /api/admin/dealer-applications/:id/resend-activation` — manufacturer application review
 - `GET /api/admin/dealers`, `POST /api/admin/dealers`, `GET /api/admin/dealers/:id`

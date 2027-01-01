@@ -4,6 +4,8 @@ import {
   activateAccountInput,
   applicationInput,
   hashToken,
+  manufacturerIdFromName,
+  manufacturerRegisterInput,
   openPassword,
   sealPassword,
   slugFromTenantId,
@@ -64,4 +66,19 @@ test('tenant slugs and dealer codes are derived from readable values', () => {
   assert.equal(slugFromTenantId('manufacturer-demo'), 'manufacturer-demo')
   assert.equal(suggestedDealerCode('Northside Distributors', ''), 'NORTHSIDE-DISTRIBUTORS')
   assert.equal(suggestedDealerCode('Northside Distributors', 'DLR-010'), 'DLR-010')
+})
+
+test('manufacturer registration requires a company, contact, email, and password', () => {
+  const valid = {
+    companyName: 'Apex Pumps',
+    manufacturerId: 'apex-pumps',
+    contactName: 'Meera Shah',
+    email: 'meera@example.local',
+    password: 'password',
+  }
+  assert.equal(manufacturerRegisterInput.safeParse(valid).success, true)
+  assert.equal(manufacturerRegisterInput.safeParse({ ...valid, companyName: '' }).success, false)
+  assert.equal(manufacturerRegisterInput.safeParse({ ...valid, password: 'short' }).success, false)
+  assert.equal(manufacturerRegisterInput.safeParse({ ...valid, manufacturerId: 'Apex Pumps' }).success, false)
+  assert.equal(manufacturerIdFromName('Apex Pumps'), 'apex-pumps')
 })

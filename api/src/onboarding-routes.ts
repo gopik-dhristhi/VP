@@ -3,6 +3,7 @@ import { Prisma, type DealerApplication, type PrismaClient } from '@prisma/clien
 import { z } from 'zod'
 import {
   createDealerLogin,
+  createManufacturerLogin,
   deleteKeycloakUser,
   findKeycloakUserByEmail,
   setKeycloakPassword,
@@ -22,6 +23,8 @@ import {
   exposeDevLinks,
   hashToken,
   joinUrl,
+  manufacturerIdFromName,
+  manufacturerRegisterInput,
   onboardingSettingsInput,
   openPassword,
   rejectApplicationInput,
@@ -121,11 +124,35 @@ export function registerOnboardingRoutes(
   manufacturerOnly: ((request: FastifyRequest, reply: FastifyReply) => Promise<void>)[],
 ) {
   async function loadOpenTenants() {
-    return prisma.tenant.findMany({
+    const tenants = await prisma.tenant.findMany({
       where: { onboardingEnabled: true },
-      select: { id: true, name: true },
+      select: { id: true, name: true, slug: true },
       orderBy: { name: 'asc' },
     })
+    return tenants.map((tenant) => ({
+      id: tenant.id,
+      name: tenant.name,
+      manufacturerId: tenant.slug || tenant.id,
+    }))
+  }
+
+  async function manufacturerIdTaken(manufacturerId: string) {
+    const existing = await prisma.tenant.findFirst({
+      where: { OR: [{ id: manufacturerId }, { slug: manufacturerId }] },
+      select: { id: true },
+    })
+    return Boolean(existing)
+  }
+
+  async function allocateManufacturerId(requestedId: string, companyName: string) {
+    const preferred = requestedId || manufacturerIdFromName(companyName)
+    if (!(await manufacturerIdTaken(preferred))) return preferred
+    if (requestedId) return null
+    for (let suffix = 2; suffix <= 50; suffix += 1) {
+      const candidate = `${preferred.slice(0, 76)}-${suffix}`
+      if (!(await manufacturerIdTaken(candidate))) return candidate
+    }
+    return null
   }
 
   async function loadOpenTenant(slug: string, reply: FastifyReply) {
@@ -155,19 +182,16 @@ export function registerOnboardingRoutes(
       await reply.code(403).send({ error: 'Dealer applications are closed right now' })
       return null
     }
-    if (tenantId) {
-      const selected = tenants.find((tenant) => tenant.id === tenantId)
-      if (!selected) {
-        await reply.code(403).send({ error: 'This manufacturer is not accepting dealer applications' })
-        return null
-      }
-      return selected
-    }
-    if (tenants.length > 1) {
-      await reply.code(400).send({ error: 'Choose the manufacturer you want to work with' })
+    if (!tenantId) {
+      await reply.code(400).send({ error: 'Choose the manufacturer ID you want to register under' })
       return null
     }
-    return tenants[0] ?? null
+    const selected = tenants.find((tenant) => tenant.id === tenantId || tenant.manufacturerId === tenantId)
+    if (!selected) {
+      await reply.code(403).send({ error: 'This manufacturer is not accepting dealer applications' })
+      return null
+    }
+    return selected
   }
 
   async function submitApplication(request: FastifyRequest, reply: FastifyReply, tenant: { id: string; name: string }) {
@@ -223,6 +247,70 @@ export function registerOnboardingRoutes(
       return reply.code(403).send({ error: 'Dealer applications are closed right now' })
     }
     return { manufacturers }
+  })
+
+  app.post('/api/onboard/manufacturers', async (request, reply) => {
+    if (!allowPublicAttempt(`manufacturer:${clientKey(request)}`)) {
+      return reply.code(429).send({ error: 'Too many manufacturer registrations. Try again later.' })
+    }
+    const parsed = manufacturerRegisterInput.safeParse(request.body)
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? 'Invalid manufacturer registration' })
+
+    const existingLogin = await findKeycloakUserByEmail(parsed.data.email)
+    if (existingLogin) {
+      return reply.code(409).send({ error: 'That email address already has a catalog login. Sign in instead.' })
+    }
+
+    const manufacturerId = await allocateManufacturerId(parsed.data.manufacturerId, parsed.data.companyName)
+    if (!manufacturerId) {
+      return reply.code(409).send({ error: 'That manufacturer ID is already in use. Choose another ID.' })
+    }
+
+    const names = splitContactName(parsed.data.contactName, 'Manufacturer', 'Admin')
+    let keycloakSub = ''
+    try {
+      const login = await createManufacturerLogin({
+        username: parsed.data.email,
+        email: parsed.data.email,
+        firstName: names.firstName,
+        lastName: names.lastName,
+        tenantId: manufacturerId,
+      })
+      keycloakSub = login.id
+      await setKeycloakPassword(keycloakSub, parsed.data.password)
+      await prisma.$transaction(async (tx) => {
+        await tx.tenant.create({
+          data: {
+            id: manufacturerId,
+            name: parsed.data.companyName,
+            manufacturerSub: keycloakSub,
+            slug: manufacturerId,
+            onboardingEnabled: true,
+          },
+        })
+        await tx.auditEvent.create({
+          data: {
+            tenantId: manufacturerId,
+            actorSub: keycloakSub,
+            action: 'manufacturer.registered',
+            entityType: 'tenant',
+            entityId: manufacturerId,
+          },
+        })
+      })
+    } catch (error) {
+      if (keycloakSub) await deleteKeycloakUser(keycloakSub)
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        return reply.code(409).send({ error: 'That manufacturer ID is already in use. Choose another ID.' })
+      }
+      throw error
+    }
+
+    return {
+      message: 'Your manufacturer account is ready. Sign in with your email and password.',
+      manufacturerId,
+      username: parsed.data.email,
+    }
   })
 
   app.post('/api/onboard/applications', async (request, reply) => {

@@ -169,9 +169,15 @@ app.get('/api/me', async (request, reply) => {
       select: { name: true, code: true, active: true },
     })
     : null
+  const tenant = await prisma.tenant.findUnique({
+    where: { id: request.principal.tenantId },
+    select: { id: true, name: true, slug: true },
+  })
   return {
     role: request.principal.role,
     tenantId: request.principal.tenantId,
+    manufacturerId: tenant?.slug || tenant?.id || request.principal.tenantId,
+    manufacturerName: tenant?.name ?? null,
     dealerId: request.principal.dealerId ?? null,
     dealerName: dealer?.name ?? null,
     dealerCode: dealer?.code ?? null,

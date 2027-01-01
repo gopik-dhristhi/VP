@@ -220,10 +220,11 @@ function App() {
           <div className="login-card">
             <div className="brand login-mobile-brand"><BrandMark /><span>Dealer Catalog</span></div>
             <h1>Welcome to your catalog</h1>
-            <p className="muted">Sign in if you already have an account, or register as a new dealer.</p>
+            <p className="muted">Sign in if you already have an account, or register as a manufacturer or dealer.</p>
             {error && <div className="alert error" role="alert">{error}</div>}
             <div className="login-actions">
               <button className="button primary large full-width" onClick={() => void signIn()}>Sign in</button>
+              <a className="button quiet large full-width" href="/register">Register as a manufacturer</a>
               <a className="button quiet large full-width" href="/join">Register as a dealer</a>
             </div>
             <p className="login-footnote">Secure sign-in powered by Keycloak</p>
@@ -312,6 +313,10 @@ function App() {
         <div className="account-menu-row">
           <span>Role</span>
           <strong>{isManufacturer ? 'Manufacturer' : 'Dealer'}</strong>
+        </div>
+        <div className="account-menu-row">
+          <span>Manufacturer ID</span>
+          <strong>{principal.manufacturerId}</strong>
         </div>
         {!isManufacturer && (
           <>
@@ -741,6 +746,7 @@ function ManufacturerWorkspace({
             <div>
               <h2>Dealer registration</h2>
               <p className="muted">Dealers can register from the sign-in page. You approve each request before they can sign in.</p>
+              <p>Manufacturer ID: <strong>{data.onboarding.slug}</strong></p>
             </div>
             <div className="onboarding-settings-actions">
               <button

@@ -1,6 +1,8 @@
 export interface Principal {
   role: 'manufacturer' | 'dealer'
   tenantId: string
+  manufacturerId: string
+  manufacturerName: string | null
   dealerId: string | null
   dealerName: string | null
   dealerCode: string | null

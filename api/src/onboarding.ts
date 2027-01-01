@@ -26,6 +26,18 @@ export const applicationInput = z.object({
   }
 })
 
+export const manufacturerRegisterInput = z.object({
+  companyName: z.string({ error: 'Enter the manufacturer name' }).trim().min(1, 'Enter the manufacturer name').max(200),
+  manufacturerId: z.string().trim().toLowerCase().max(80).default(''),
+  contactName: z.string({ error: 'Enter your name' }).trim().min(1, 'Enter your name').max(200),
+  email: z.string({ error: 'Enter a valid email address' }).trim().toLowerCase().max(255).regex(emailPattern, 'Enter a valid email address'),
+  password: z.string({ error: 'Use a password of at least 8 characters' }).min(8, 'Use a password of at least 8 characters').max(72, 'Password is too long'),
+}).superRefine((data, ctx) => {
+  if (data.manufacturerId && !slugPattern.test(data.manufacturerId)) {
+    ctx.addIssue({ code: 'custom', path: ['manufacturerId'], message: 'Use lowercase letters, numbers, and hyphens for the manufacturer ID' })
+  }
+})
+
 export const verifyEmailInput = z.object({
   token: z.string().trim().min(16).max(200),
 })
@@ -52,6 +64,7 @@ export const onboardingSettingsInput = z.object({
 })
 
 export type ApplicationInput = z.infer<typeof applicationInput>
+export type ManufacturerRegisterInput = z.infer<typeof manufacturerRegisterInput>
 
 export function hashToken(token: string) {
   return createHash('sha256').update(token).digest('hex')
@@ -92,6 +105,11 @@ export function slugFromTenantId(id: string) {
   return slugPattern.test(slug) ? slug : `tenant-${id.slice(-8).toLowerCase()}`
 }
 
+export function manufacturerIdFromName(name: string) {
+  const slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80)
+  return slugPattern.test(slug) ? slug : 'manufacturer'
+}
+
 export function joinUrl(webOrigin: string, slug: string) {
   return `${webOrigin.replace(/\/$/, '')}/join/${slug}`
 }
@@ -127,11 +145,11 @@ export function contactFromApplication(input: ApplicationInput): DealerDetailsIn
   }
 }
 
-export function splitContactName(contactPerson: string) {
+export function splitContactName(contactPerson: string, fallbackFirst = 'Dealer', fallbackLast = 'User') {
   const parts = contactPerson.trim().split(/\s+/).filter(Boolean)
   return {
-    firstName: parts[0] ?? 'Dealer',
-    lastName: parts.slice(1).join(' ') || 'User',
+    firstName: parts[0] ?? fallbackFirst,
+    lastName: parts.slice(1).join(' ') || fallbackLast,
   }
 }
 

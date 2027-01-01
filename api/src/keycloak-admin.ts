@@ -204,15 +204,15 @@ export async function findKeycloakUserByEmail(email: string): Promise<KeycloakAc
   }
 }
 
-async function dealerRealmRole() {
-  const response = await adminRequest(`/admin/realms/${realm}/roles/dealer`)
+async function realmRole(roleName: 'dealer' | 'manufacturer') {
+  const response = await adminRequest(`/admin/realms/${realm}/roles/${roleName}`)
   if (!response.ok) {
-    throw new KeycloakAdminError(await readErrorMessage(response, 'Keycloak dealer role lookup failed'), 503)
+    throw new KeycloakAdminError(await readErrorMessage(response, `Keycloak ${roleName} role lookup failed`), 503)
   }
   const body = (await response.json()) as Record<string, unknown>
   const id = asString(body.id)
-  const name = asString(body.name) || 'dealer'
-  if (!id) throw new KeycloakAdminError('Keycloak dealer role is not configured', 503)
+  const name = asString(body.name) || roleName
+  if (!id) throw new KeycloakAdminError(`Keycloak ${roleName} role is not configured`, 503)
   return { id, name }
 }
 
@@ -258,13 +258,65 @@ export async function createDealerLogin(input: {
   const userId = typeof sub === 'string' ? sub : ''
   if (!userId) throw new KeycloakAdminError('Keycloak created the dealer login without an identifier', 503)
 
-  const role = await dealerRealmRole()
+  const role = await realmRole('dealer')
   const assigned = await adminRequest(`/admin/realms/${realm}/users/${encodeURIComponent(userId)}/role-mappings/realm`, {
     method: 'POST',
     body: JSON.stringify([role]),
   })
   if (!assigned.ok) {
     throw new KeycloakAdminError(await readErrorMessage(assigned, 'Keycloak could not assign the dealer role'), 503)
+  }
+
+  return getKeycloakAccount(userId)
+}
+
+export async function createManufacturerLogin(input: {
+  username: string
+  email: string
+  firstName: string
+  lastName: string
+  tenantId: string
+}): Promise<KeycloakAccount> {
+  const existing = await findKeycloakUserByEmail(input.email)
+  if (existing) {
+    throw new KeycloakAdminError('That email address is already in use', 409)
+  }
+
+  const created = await adminRequest(`/admin/realms/${realm}/users`, {
+    method: 'POST',
+    body: JSON.stringify({
+      username: input.username,
+      enabled: true,
+      email: input.email,
+      emailVerified: true,
+      firstName: input.firstName,
+      lastName: input.lastName,
+      requiredActions: [],
+      attributes: {
+        tenant_id: [input.tenantId],
+      },
+    }),
+  })
+  if (created.status === 409) {
+    throw new KeycloakAdminError(await readErrorMessage(created, 'That username or email is already in use'), 409)
+  }
+  if (created.status !== 201) {
+    throw new KeycloakAdminError(await readErrorMessage(created, 'Keycloak could not create the manufacturer login'), created.status >= 400 && created.status < 500 ? created.status : 503)
+  }
+
+  const location = created.headers.get('location') ?? ''
+  const sub = location.split('/').filter(Boolean).at(-1)
+    ?? (await findUsers(`username=${encodeURIComponent(input.username)}&exact=true`))[0]?.id
+  const userId = typeof sub === 'string' ? sub : ''
+  if (!userId) throw new KeycloakAdminError('Keycloak created the manufacturer login without an identifier', 503)
+
+  const role = await realmRole('manufacturer')
+  const assigned = await adminRequest(`/admin/realms/${realm}/users/${encodeURIComponent(userId)}/role-mappings/realm`, {
+    method: 'POST',
+    body: JSON.stringify([role]),
+  })
+  if (!assigned.ok) {
+    throw new KeycloakAdminError(await readErrorMessage(assigned, 'Keycloak could not assign the manufacturer role'), 503)
   }
 
   return getKeycloakAccount(userId)
