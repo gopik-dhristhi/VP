@@ -180,3 +180,113 @@ export async function updateKeycloakAccount(
 
   return getKeycloakAccount(sub)
 }
+
+async function findUsers(query: string): Promise<Record<string, unknown>[]> {
+  const response = await adminRequest(`/admin/realms/${realm}/users?${query}`)
+  if (!response.ok) {
+    throw new KeycloakAdminError(await readErrorMessage(response, 'Keycloak user lookup failed'), 503)
+  }
+  const body = (await response.json()) as unknown
+  return Array.isArray(body) ? body.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object') : []
+}
+
+export async function findKeycloakUserByEmail(email: string): Promise<KeycloakAccount | null> {
+  const users = await findUsers(`email=${encodeURIComponent(email)}&exact=true`)
+  const match = users[0]
+  if (!match) return null
+  return {
+    id: asString(match.id),
+    username: asString(match.username),
+    firstName: asString(match.firstName),
+    lastName: asString(match.lastName),
+    email: asString(match.email),
+    attributes: asAttributes(match.attributes),
+  }
+}
+
+async function dealerRealmRole() {
+  const response = await adminRequest(`/admin/realms/${realm}/roles/dealer`)
+  if (!response.ok) {
+    throw new KeycloakAdminError(await readErrorMessage(response, 'Keycloak dealer role lookup failed'), 503)
+  }
+  const body = (await response.json()) as Record<string, unknown>
+  const id = asString(body.id)
+  const name = asString(body.name) || 'dealer'
+  if (!id) throw new KeycloakAdminError('Keycloak dealer role is not configured', 503)
+  return { id, name }
+}
+
+export async function createDealerLogin(input: {
+  username: string
+  email: string
+  firstName: string
+  lastName: string
+  tenantId: string
+  dealerId: string
+}): Promise<KeycloakAccount> {
+  const existing = await findKeycloakUserByEmail(input.email)
+  if (existing) {
+    throw new KeycloakAdminError('That email address is already in use', 409)
+  }
+
+  const created = await adminRequest(`/admin/realms/${realm}/users`, {
+    method: 'POST',
+    body: JSON.stringify({
+      username: input.username,
+      enabled: true,
+      email: input.email,
+      emailVerified: true,
+      firstName: input.firstName,
+      lastName: input.lastName,
+      requiredActions: [],
+      attributes: {
+        tenant_id: [input.tenantId],
+        dealer_id: [input.dealerId],
+      },
+    }),
+  })
+  if (created.status === 409) {
+    throw new KeycloakAdminError(await readErrorMessage(created, 'That username or email is already in use'), 409)
+  }
+  if (created.status !== 201) {
+    throw new KeycloakAdminError(await readErrorMessage(created, 'Keycloak could not create the dealer login'), created.status >= 400 && created.status < 500 ? created.status : 503)
+  }
+
+  const location = created.headers.get('location') ?? ''
+  const sub = location.split('/').filter(Boolean).at(-1)
+    ?? (await findUsers(`username=${encodeURIComponent(input.username)}&exact=true`))[0]?.id
+  const userId = typeof sub === 'string' ? sub : ''
+  if (!userId) throw new KeycloakAdminError('Keycloak created the dealer login without an identifier', 503)
+
+  const role = await dealerRealmRole()
+  const assigned = await adminRequest(`/admin/realms/${realm}/users/${encodeURIComponent(userId)}/role-mappings/realm`, {
+    method: 'POST',
+    body: JSON.stringify([role]),
+  })
+  if (!assigned.ok) {
+    throw new KeycloakAdminError(await readErrorMessage(assigned, 'Keycloak could not assign the dealer role'), 503)
+  }
+
+  return getKeycloakAccount(userId)
+}
+
+export async function setKeycloakPassword(sub: string, password: string) {
+  const response = await adminRequest(`/admin/realms/${realm}/users/${encodeURIComponent(sub)}/reset-password`, {
+    method: 'PUT',
+    body: JSON.stringify({ type: 'password', value: password, temporary: false }),
+  })
+  if (!response.ok) {
+    throw new KeycloakAdminError(
+      await readErrorMessage(response, 'Keycloak rejected the password'),
+      response.status >= 400 && response.status < 500 ? response.status : 503,
+    )
+  }
+}
+
+export async function deleteKeycloakUser(sub: string) {
+  const response = await adminRequest(`/admin/realms/${realm}/users/${encodeURIComponent(sub)}`, { method: 'DELETE' })
+  if (response.status === 404) return
+  if (!response.ok) {
+    throw new KeycloakAdminError(await readErrorMessage(response, 'Keycloak could not remove the dealer login'), 503)
+  }
+}

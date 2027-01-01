@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { authenticate, requireRole } from './auth.js'
 import { dealerCatalogScope } from './access.js'
 import { registerOrderRoutes } from './order-routes.js'
+import { backfillTenantSlugs, isPublicOnboardingPath, registerOnboardingRoutes } from './onboarding-routes.js'
 import { getKeycloakAccount, KeycloakAdminError, updateKeycloakAccount } from './keycloak-admin.js'
 import {
   detectProfilePictureMime,
@@ -52,7 +53,7 @@ app.decorateRequest('principal', null)
 app.get('/health', async () => ({ status: 'ok' }))
 
 app.addHook('preHandler', async (request, reply) => {
-  if (request.url === '/health') return
+  if (isPublicOnboardingPath(request.url)) return
   await authenticate(request, reply)
 })
 
@@ -758,6 +759,7 @@ app.get('/api/admin/dealers/:id', { preHandler: manufacturerOnly }, async (reque
       ...dealerSelect,
       discountType: true,
       discountValue: true,
+      profile: true,
       createdAt: true,
       assignments: {
         orderBy: { product: { name: 'asc' } },
@@ -795,6 +797,7 @@ app.get('/api/admin/dealers/:id', { preHandler: manufacturerOnly }, async (reque
     active: dealer.active,
     discountType: dealer.discountType,
     discountValue: dealer.discountValue.toFixed(2),
+    profile: dealer.profile,
     createdAt: dealer.createdAt.toISOString(),
     assignedProducts: dealer.assignments.map(({ assignedAt, product }) => {
       const dealerPrice = dealerPriceByProduct.get(product.id) ?? null
@@ -1138,6 +1141,7 @@ app.delete('/api/admin/assignments/:dealerId/:productId', { preHandler: manufact
 })
 
 registerOrderRoutes(app, prisma, manufacturerOnly)
+registerOnboardingRoutes(app, prisma, manufacturerOnly)
 
 app.setErrorHandler((error, request, reply) => {
   if (error instanceof KeycloakAdminError) {
@@ -1150,6 +1154,7 @@ app.setErrorHandler((error, request, reply) => {
 app.addHook('onClose', async () => prisma.$disconnect())
 
 try {
+  await backfillTenantSlugs(prisma)
   await app.listen({ port, host: '0.0.0.0' })
 } catch (error) {
   app.log.error(error)

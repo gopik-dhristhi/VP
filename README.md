@@ -6,14 +6,14 @@ A browser-based catalog MVP for manufacturers and their dealers.
 
 - Each manufacturer is a tenant with a single authorized manufacturer account.
 - A manufacturer creates dealer records, products, and dealer-product assignments. On **Dealers**, the manufacturer can open a dealer to see its code, status, Keycloak dealer ID, created date, and assigned products, and can disable or enable the account. A disabled dealer cannot view the catalog. On **Assignments**, the manufacturer picks an enabled dealer, opens the product dropdown, searches for products, ticks them to add, and can use **Select all** before saving. The right-hand list shows the products assigned to that dealer.
-- The manufacturer workspace uses a sidebar for **Products**, **Dealers**, **Assignments**, and **Orders**. Use **Add product** or **Add dealer** to open the create form. The dealer workspace uses the same sidebar layout for **Products**, **Cart**, and **My Orders**.
+- The manufacturer workspace uses a sidebar for **Products**, **Dealers**, **Applications**, **Assignments**, and **Orders**. Use **Add product** or **Add dealer** to open the create form. The dealer workspace uses the same sidebar layout for **Products**, **Cart**, and **My Orders**.
 - A manufacturer can open a product, update its details, upload or change its image, set a percent or amount discount, and archive or unarchive it. Products are not deleted. The product list shows the most recently added or updated products first.
 - On **Products**, the manufacturer can **Export** the full catalog as JSON or CSV and **Import** either format. Imported rows are matched by SKU: existing products are updated and new SKUs are added. Fields left out of the file keep their current values. The file is checked before saving, and any invalid row stops the whole import. Images and dealer assignments are not changed by an import.
 - The product catalog price is the default. On a dealer’s detail page, the manufacturer can set a dealer-only price for each assigned product and an extra dealer discount. A dealer sees only its own prices. Other dealers cannot load those prices.
 - Assigned products are returned to an enabled dealer with that dealer’s list price. Product discount is applied first, then the dealer discount. Archived products stay hidden from dealers. Disabled dealers cannot load the catalog.
 - Dealer catalog cards show the dealer’s current list price. If a product or dealer discount is set, that list price is shown struck through and the price after both discounts is shown beside it.
 - Uploaded product images appear on the manufacturer product list and in the dealer catalog. Products without an image keep the letter or placeholder fallback.
-- Dealer accounts are provisioned in Keycloak by the operator after the manufacturer creates the dealer record.
+- Dealer accounts can be provisioned in Keycloak by the operator after the manufacturer creates the dealer record. A dealer can also register from the sign-in page, choose a password, and wait for the manufacturer to approve the request. After approval the dealer signs in with that email and password. The catalog stays empty until products are assigned.
 - Keycloak authenticates users; the API verifies access tokens and enforces roles, tenant ownership, and dealer assignments.
 - Signed-in users can update their own name, nickname, email, and profile picture from **My Profile**. Username cannot be changed. After login, the area under the Dealer Catalog name shows `Welcome` with the nickname when one is saved, otherwise the username.
 - The catalog supports light and dark mode. The theme switch is available on the sign-in page and in the sidebar, and the chosen theme is remembered in the browser.
@@ -33,7 +33,7 @@ A browser-based catalog MVP for manufacturers and their dealers.
 Requirements: Node.js 22+, npm, and Docker.
 
 1. Copy `.env.example` to `api/.env` and `web/.env.example` to `web/.env.local`.
-2. Start local PostgreSQL and Keycloak:
+2. Start local PostgreSQL, Keycloak, and Mailpit:
 
    ```sh
    docker compose up -d
@@ -90,7 +90,9 @@ Requirements: Node.js 22+, npm, and Docker.
    npm run dev
    ```
 
-   Open <http://localhost:5173> and sign in through Keycloak as `m-admin` to manage products and assignments, or as `dealer-user` to view assigned products. Use **My Profile** in the account menu to change your name, nickname, email, or profile picture. Username stays read-only. Use the theme switch to change between light and dark mode.
+   Open <http://localhost:5173> and choose **Sign in** to continue through Keycloak as `m-admin` to manage products and assignments, or as `dealer-user` to view assigned products. Choose **Register as a dealer** to submit a registration request. Use **My Profile** in the account menu to change your name, nickname, email, or profile picture. Username stays read-only. Use the theme switch to change between light and dark mode.
+
+   To try dealer registration, choose **Register as a dealer** on the sign-in page, submit the form, then sign in as `m-admin` and review the request under **Applications**. After approval, the dealer can sign in with the email and password from the registration form.
 
 After pulling schema changes, run `npm run db:push` so the `UserProfile` table exists. Profile name and email updates are written to Keycloak and stored in PostgreSQL. Profile pictures are stored in PostgreSQL. The API uses the local Keycloak admin credentials in `api/.env` to keep the signed-in user's Keycloak account in sync.
 
@@ -129,7 +131,7 @@ Use this only if you are not running `./scripts/bootstrap-local-logins.sh`.
 
 ### Provision a dealer login
 
-The local bootstrap script already creates `dealer-user` for `DLR-001`. Use the steps below for any additional dealer.
+The local bootstrap script already creates `dealer-user` for `DLR-001`. A new dealer can register from the sign-in page, or you can use the steps below for any additional dealer.
 
 1. In the manufacturer portal, create the dealer record and copy its record ID.
 2. In the Keycloak `dealer-catalog` realm, create the dealer's user, set its `tenant_id` to the manufacturer's tenant ID, and set `dealer_id` to the copied dealer record ID.
@@ -152,6 +154,9 @@ Dealer IDs are authorization context, not secrets. The API still checks that the
 - `GET /api/admin/products/:id`, `PUT /api/admin/products/:id`
 - `POST /api/admin/products/:id/image`, `DELETE /api/admin/products/:id/image`
 - `POST /api/admin/products/:id/archive`, `POST /api/admin/products/:id/unarchive`
+- `GET /api/onboard`, `POST /api/onboard/applications`, `POST /api/onboard/activate` — public dealer registration
+- `GET /api/admin/onboarding`, `PUT /api/admin/onboarding` — whether dealer applications are open
+- `GET /api/admin/dealer-applications`, `GET /api/admin/dealer-applications/:id`, `POST /api/admin/dealer-applications/:id/approve`, `POST /api/admin/dealer-applications/:id/reject`, `POST /api/admin/dealer-applications/:id/resend-activation` — manufacturer application review
 - `GET /api/admin/dealers`, `POST /api/admin/dealers`, `GET /api/admin/dealers/:id`
 - `PUT /api/admin/dealers/:id/discount` — set or clear the dealer-level discount
 - `PUT /api/admin/dealers/:id/products/:productId/price`, `DELETE /api/admin/dealers/:id/products/:productId/price` — set or clear a dealer-only product price
@@ -159,7 +164,7 @@ Dealer IDs are authorization context, not secrets. The API still checks that the
 - `GET /api/admin/assignments`, `POST /api/admin/assignments`, `PUT /api/admin/assignments`
 - `DELETE /api/admin/assignments/:dealerId/:productId`
 
-Manufacturer product, dealer, assignment, dealer price, order, and profile changes are recorded in the tenant-scoped audit table. After pulling schema changes, run `npm run db:push` so the dealer discount, dealer price, and order snapshot fields exist.
+Manufacturer product, dealer, assignment, dealer price, order, application, and profile changes are recorded in the tenant-scoped audit table. After pulling schema changes, run `npm run db:push` so tenant slugs, dealer applications, and saved dealer profiles exist.
 
 ## Before production
 

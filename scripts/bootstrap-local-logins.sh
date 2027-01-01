@@ -182,11 +182,13 @@ assign_realm_role "$MADMIN_SUB" manufacturer
 
 echo "Creating tenant $TENANT_ID..."
 psql_catalog <<SQL
-INSERT INTO "Tenant" (id, name, "manufacturerSub", "createdAt")
-VALUES ('$TENANT_ID', '$TENANT_NAME', '$MADMIN_SUB', NOW())
+INSERT INTO "Tenant" (id, name, "manufacturerSub", slug, "onboardingEnabled", "createdAt")
+VALUES ('$TENANT_ID', '$TENANT_NAME', '$MADMIN_SUB', '$TENANT_ID', TRUE, NOW())
 ON CONFLICT (id) DO UPDATE
 SET name = EXCLUDED.name,
-    "manufacturerSub" = EXCLUDED."manufacturerSub";
+    "manufacturerSub" = EXCLUDED."manufacturerSub",
+    slug = COALESCE("Tenant".slug, EXCLUDED.slug),
+    "onboardingEnabled" = TRUE;
 SQL
 
 DEALER_ID="$(psql_catalog -tAc "SELECT id FROM \"Dealer\" WHERE \"tenantId\" = '$TENANT_ID' AND code = '$DEALER_CODE' LIMIT 1;")"

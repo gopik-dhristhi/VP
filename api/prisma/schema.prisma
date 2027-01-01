@@ -22,15 +22,25 @@ enum OrderStatus {
   CANCELLED
 }
 
+enum DealerApplicationStatus {
+  PENDING_EMAIL
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+}
+
 model Tenant {
   id              String      @id @default(cuid())
   name            String
   manufacturerSub String      @unique
+  slug            String?     @unique
+  onboardingEnabled Boolean   @default(true)
   createdAt       DateTime    @default(now())
   dealers         Dealer[]
   products        Product[]
   assignments     ProductAssignment[]
   dealerProductPrices DealerProductPrice[]
+  dealerApplications DealerApplication[]
   auditEvents     AuditEvent[]
   userProfiles    UserProfile[]
   orders          Order[]
@@ -59,6 +69,7 @@ model Dealer {
   active          Boolean             @default(true)
   discountType    DiscountType        @default(NONE)
   discountValue   Decimal             @default(0) @db.Decimal(12, 2)
+  profile         Json?
   createdAt       DateTime            @default(now())
   tenant          Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   assignments     ProductAssignment[]
@@ -214,6 +225,34 @@ model OrderStatusEvent {
   order     Order       @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Cascade)
 
   @@index([tenantId, orderId, createdAt])
+}
+
+model DealerApplication {
+  id                     String                   @id @default(cuid())
+  tenantId               String
+  status                 DealerApplicationStatus  @default(PENDING_REVIEW)
+  dealerName             String
+  requestedCode          String                   @default("")
+  email                  String
+  contact                Json
+  note                   String                   @default("")
+  emailTokenHash         String?
+  emailTokenExpiresAt    DateTime?
+  pendingPassword        String?
+  activateTokenHash      String?
+  activateTokenExpiresAt DateTime?
+  keycloakSub            String?
+  dealerId               String?
+  reviewedBySub          String                   @default("")
+  rejectReason           String                   @default("")
+  createdAt              DateTime                 @default(now())
+  updatedAt              DateTime                 @updatedAt
+  tenant                 Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status, createdAt])
+  @@index([tenantId, email])
+  @@index([emailTokenHash])
+  @@index([activateTokenHash])
 }
 
 model AuditEvent {

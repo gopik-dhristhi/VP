@@ -160,6 +160,7 @@ export interface DealerDetails {
 export interface DealerDetail extends Dealer {
   discountType: DiscountType
   discountValue: string
+  profile: DealerDetails | null
   createdAt: string
   assignedProducts: DealerAssignedProduct[]
 }
@@ -218,6 +219,55 @@ export interface OrderDetail extends Omit<OrderSummary, 'itemCount'>, DealerDeta
 
 const apiUrl = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
 
+export type DealerApplicationStatus = 'PENDING_EMAIL' | 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED'
+
+export interface DealerApplication {
+  id: string
+  status: DealerApplicationStatus
+  dealerName: string
+  requestedCode: string
+  email: string
+  contact: DealerDetails
+  note: string
+  dealerId: string | null
+  rejectReason: string
+  createdAt: string
+  updatedAt: string
+  suggestedCode?: string
+  username?: string
+  activateUrl?: string
+}
+
+export interface OnboardingSettings {
+  slug: string
+  onboardingEnabled: boolean
+  joinUrl: string
+}
+
+async function readApiError(response: Response) {
+  let message = `Request failed (${response.status})`
+  try {
+    const body = (await response.json()) as { error?: string }
+    if (body.error) message = body.error
+  } catch {
+    // Keep the HTTP status message when the server response is not JSON.
+  }
+  return message
+}
+
+export async function publicApi<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const response = await fetch(`${apiUrl}${path}`, {
+    ...options,
+    headers: {
+      ...(options.body && !(options.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
+      ...options.headers,
+    },
+  })
+  if (!response.ok) throw new Error(await readApiError(response))
+  if (response.status === 204) return undefined as T
+  return (await response.json()) as T
+}
+
 export async function api<T>(
   path: string,
   token: string,
@@ -232,16 +282,7 @@ export async function api<T>(
     },
   })
 
-  if (!response.ok) {
-    let message = `Request failed (${response.status})`
-    try {
-      const body = (await response.json()) as { error?: string }
-      if (body.error) message = body.error
-    } catch {
-      // Keep the HTTP status message when the server response is not JSON.
-    }
-    throw new Error(message)
-  }
+  if (!response.ok) throw new Error(await readApiError(response))
 
   if (response.status === 204) return undefined as T
   return (await response.json()) as T

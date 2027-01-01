@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import type { User } from 'oidc-client-ts'
-import { api, discountLabel, formatPrice, hasPriceDiscount, type AccountProfile, type Assignment, type CatalogProduct, type Dealer, type DealerDetail, type Principal, type Product } from './api'
+import { api, discountLabel, formatPrice, hasPriceDiscount, type AccountProfile, type Assignment, type CatalogProduct, type Dealer, type DealerApplication, type DealerDetail, type OnboardingSettings, type Principal, type Product } from './api'
 import { authManager } from './auth'
+import { DealerApplicationsPanel } from './DealerApplications'
+import { OnboardingApp, parseOnboardingLocation } from './Onboarding'
 import { CartPanel, ProductOrderControls } from './DealerCart'
 import { MAX_ORDER_LINES, readCart, summarizeCart, writeCart, type Cart, type CartSummary } from './cart'
 import { OrdersPanel } from './Orders'
@@ -20,9 +22,11 @@ type AdminData = {
   products: Product[]
   dealers: Dealer[]
   assignments: Assignment[]
+  applications: DealerApplication[]
+  onboarding: OnboardingSettings | null
 }
 
-type Section = 'products' | 'dealers' | 'assignments' | 'orders'
+type Section = 'products' | 'dealers' | 'applications' | 'assignments' | 'orders'
 type DealerSection = 'products' | 'cart' | 'orders'
 type NavItem = { id: string; label: string; icon: IconName; count: number | string; highlight?: boolean; active: boolean; onSelect: () => void }
 
@@ -30,7 +34,7 @@ function App() {
   const [user, setUser] = useState<User | null>(null)
   const [principal, setPrincipal] = useState<Principal | null>(null)
   const [profile, setProfile] = useState<AccountProfile | null>(null)
-  const [data, setData] = useState<AdminData>({ products: [], dealers: [], assignments: [] })
+  const [data, setData] = useState<AdminData>({ products: [], dealers: [], assignments: [], applications: [], onboarding: null })
   const [dealerProducts, setDealerProducts] = useState<CatalogProduct[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -42,6 +46,7 @@ function App() {
   const [navOpen, setNavOpen] = useState(false)
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null)
   const [selectedDealerId, setSelectedDealerId] = useState<string | null>(null)
+  const onboardingRoute = parseOnboardingLocation(window.location.pathname, window.location.search)
   const initializationRef = useRef<Promise<User | null> | null>(null)
   const accountMenuRef = useRef<HTMLDetailsElement>(null)
   const [theme, setTheme] = useState<Theme>(() => getPreferredTheme())
@@ -124,12 +129,14 @@ function App() {
     setPrincipal(currentPrincipal)
     setProfile(currentProfile)
     if (currentPrincipal.role === 'manufacturer') {
-      const [products, dealers, assignments] = await Promise.all([
+      const [products, dealers, assignments, applications, onboarding] = await Promise.all([
         api<Product[]>('/api/admin/products', currentUser.access_token),
         api<Dealer[]>('/api/admin/dealers', currentUser.access_token),
         api<Assignment[]>('/api/admin/assignments', currentUser.access_token),
+        api<DealerApplication[]>('/api/admin/dealer-applications', currentUser.access_token),
+        api<OnboardingSettings>('/api/admin/onboarding', currentUser.access_token),
       ])
-      setData({ products, dealers, assignments })
+      setData({ products, dealers, assignments, applications, onboarding })
     } else if (currentPrincipal.dealerActive === false) {
       setDealerProducts([])
     } else {
@@ -179,6 +186,10 @@ function App() {
     return authManager.signinRedirect()
   }
 
+  if (onboardingRoute) {
+    return <OnboardingApp route={onboardingRoute} />
+  }
+
   if (loading) {
     return (
       <main className="center-state">
@@ -208,10 +219,13 @@ function App() {
           <div className="login-theme"><ThemeToggle theme={theme} onToggle={toggleTheme} /></div>
           <div className="login-card">
             <div className="brand login-mobile-brand"><BrandMark /><span>Dealer Catalog</span></div>
-            <h1>Sign in to your catalog</h1>
-            <p className="muted">Manage your products or view the catalog assigned to your dealer account.</p>
+            <h1>Welcome to your catalog</h1>
+            <p className="muted">Sign in if you already have an account, or register as a new dealer.</p>
             {error && <div className="alert error" role="alert">{error}</div>}
-            <button className="button primary large full-width" onClick={() => void signIn()}>Continue with Keycloak</button>
+            <div className="login-actions">
+              <button className="button primary large full-width" onClick={() => void signIn()}>Sign in</button>
+              <a className="button quiet large full-width" href="/join">Register as a dealer</a>
+            </div>
             <p className="login-footnote">Secure sign-in powered by Keycloak</p>
           </div>
         </section>
@@ -342,9 +356,11 @@ function App() {
   )
 
   const newOrderCount = adminOrders.orders?.filter((order) => order.status === 'SUBMITTED').length ?? 0
+  const pendingApplicationCount = data.applications.filter((application) => application.status === 'PENDING_REVIEW').length
   const manufacturerNav: { id: Section; label: string; icon: IconName; count: number | string; highlight?: boolean }[] = [
     { id: 'products', label: 'Products', icon: 'products', count: data.products.filter((product) => product.active).length },
     { id: 'dealers', label: 'Dealers', icon: 'dealers', count: data.dealers.filter((dealer) => dealer.active).length },
+    { id: 'applications', label: 'Applications', icon: 'dealers', count: pendingApplicationCount > 0 ? `${pendingApplicationCount} new` : data.applications.length, highlight: pendingApplicationCount > 0 },
     { id: 'assignments', label: 'Assignments', icon: 'assignments', count: data.assignments.length },
     { id: 'orders', label: 'Orders', icon: 'orders', count: newOrderCount > 0 ? `${newOrderCount} new` : adminOrders.orders?.length ?? 0, highlight: newOrderCount > 0 },
   ]
@@ -696,15 +712,56 @@ function ManufacturerWorkspace({
     )
   }
 
+  if (section === 'applications') {
+    return (
+      <DealerApplicationsPanel
+        token={token}
+        query={query}
+        setQuery={setQuery}
+        busy={busy}
+        alerts={alerts}
+        runAction={runAction}
+        refresh={refresh}
+        onOpenDealer={onOpenDealer}
+      />
+    )
+  }
+
   if (section === 'dealers') {
     return (
       <>
         <PageHeader
           title="Dealers"
-          description="Create dealer accounts and manage their access to your catalog."
+          description="Create dealer accounts, review registrations, and manage catalog access."
           actions={<button className="button primary" type="button" onClick={openCreateDealer}><Icon name="plus" size={16} />Add dealer</button>}
         />
         {!creatingDealer && alerts}
+        {data.onboarding && (
+          <section className="card onboarding-settings">
+            <div>
+              <h2>Dealer registration</h2>
+              <p className="muted">Dealers can register from the sign-in page. You approve each request before they can sign in.</p>
+            </div>
+            <div className="onboarding-settings-actions">
+              <button
+                className={data.onboarding.onboardingEnabled ? 'button danger-quiet' : 'button primary'}
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  void runAction(async () => {
+                    const next = await api<OnboardingSettings>('/api/admin/onboarding', token, {
+                      method: 'PUT',
+                      body: JSON.stringify({ onboardingEnabled: !data.onboarding?.onboardingEnabled }),
+                    })
+                    await refresh(next.onboardingEnabled ? 'Dealer applications are open.' : 'Dealer applications are closed.')
+                  })
+                }}
+              >
+                {data.onboarding.onboardingEnabled ? 'Close applications' : 'Open applications'}
+              </button>
+            </div>
+          </section>
+        )}
         <div className="toolbar">
           <Segmented
             label="Dealer status"
@@ -769,7 +826,7 @@ function ManufacturerWorkspace({
         <Drawer
           open={creatingDealer}
           title="Create a dealer account"
-          description="Create the dealer record, then provision its login in Keycloak."
+          description="Create the dealer record, then provision its login in Keycloak. Dealers can also register from the sign-in page."
           error={dealerSubmitted ? error : ''}
           onClose={() => setCreatingDealer(false)}
         >
@@ -1358,6 +1415,9 @@ function DealerDetailWorkspace({
         <div><dt>Created</dt><dd>{formatDealerDate(dealer.createdAt)}</dd></div>
         <div><dt>Keycloak dealer_id</dt><dd className="dealer-id">{dealer.id}</dd></div>
         <div><dt>Assigned products</dt><dd>{dealer.assignedProducts.length}</dd></div>
+        {dealer.profile?.contactEmail && <div><dt>Contact email</dt><dd>{dealer.profile.contactEmail}</dd></div>}
+        {dealer.profile?.contactPhone && <div><dt>Contact phone</dt><dd>{dealer.profile.contactPhone}</dd></div>}
+        {dealer.profile?.gstin && <div><dt>GSTIN</dt><dd>{dealer.profile.gstin}</dd></div>}
       </dl>
 
       <section className="detail-section">

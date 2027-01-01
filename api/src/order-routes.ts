@@ -110,7 +110,15 @@ export function registerOrderRoutes(
       where: { tenantId: dealer.tenantId, dealerId: dealer.dealerId },
       orderBy: { createdAt: 'desc' },
     })
-    return last ? pickDealerDetails(last) : { ...emptyDealerDetails }
+    if (last) return pickDealerDetails(last)
+    const account = await prisma.dealer.findUnique({
+      where: { tenantId_id: { tenantId: dealer.tenantId, id: dealer.dealerId } },
+      select: { profile: true },
+    })
+    if (account?.profile && typeof account.profile === 'object' && !Array.isArray(account.profile)) {
+      return pickDealerDetails({ ...emptyDealerDetails, ...(account.profile as Record<string, string>) })
+    }
+    return { ...emptyDealerDetails }
   })
 
   app.get('/api/orders/:id', { preHandler: dealerOnly }, async (request, reply) => {
