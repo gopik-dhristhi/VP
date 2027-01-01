@@ -64,6 +64,7 @@ export const productListSelect = {
   image: true,
   imageMime: true,
   active: true,
+  updatedAt: true,
 } as const
 
 type ProductRecord = Pick<
@@ -84,6 +85,7 @@ type ProductRecord = Pick<
   | 'discountValue'
   | 'imageMime'
   | 'active'
+  | 'updatedAt'
 > & {
   image?: Uint8Array | null
 }
@@ -134,6 +136,7 @@ export function toAdminProduct(product: ProductRecord, includeImage = false) {
     discountValue: product.discountValue.toFixed(2),
     finalPrice: computeFinalPrice(product.price, product.discountType, product.discountValue),
     active: product.active,
+    updatedAt: product.updatedAt.toISOString(),
     hasImage: Boolean(product.imageMime),
     ...(includeImage ? { imageDataUrl: toPictureDataUrl(product.image, product.imageMime) } : {}),
   }

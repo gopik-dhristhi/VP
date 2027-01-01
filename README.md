@@ -7,7 +7,8 @@ A browser-based catalog MVP for manufacturers and their dealers.
 - Each manufacturer is a tenant with a single authorized manufacturer account.
 - A manufacturer creates dealer records, products, and dealer-product assignments. On **Dealers**, the manufacturer can open a dealer to see its code, status, Keycloak dealer ID, created date, and assigned products, and can disable or enable the account. A disabled dealer cannot view the catalog. On **Assignments**, the manufacturer picks an enabled dealer, opens the product dropdown, searches for products, ticks them to add, and can use **Select all** before saving. The right-hand list shows the products assigned to that dealer.
 - The manufacturer workspace uses a sidebar for **Products**, **Dealers**, **Assignments**, and **Orders**. Use **Add product** or **Add dealer** to open the create form. The dealer workspace uses the same sidebar layout for **Products**, **Cart**, and **My Orders**.
-- A manufacturer can open a product, update its details, upload or change its image, set a percent or amount discount, and archive or unarchive it. Products are not deleted.
+- A manufacturer can open a product, update its details, upload or change its image, set a percent or amount discount, and archive or unarchive it. Products are not deleted. The product list shows the most recently added or updated products first.
+- On **Products**, the manufacturer can **Export** the full catalog as JSON or CSV and **Import** either format. Imported rows are matched by SKU: existing products are updated and new SKUs are added. Fields left out of the file keep their current values. The file is checked before saving, and any invalid row stops the whole import. Images and dealer assignments are not changed by an import.
 - Product price is shared across dealers; only assigned products are returned to an enabled dealer. Archived products stay hidden from dealers. Disabled dealers cannot load the catalog.
 - Dealer catalog cards show the current manufacturer price. If a discount is set, the original price is shown struck through and the price after discount is shown beside it.
 - Uploaded product images appear on the manufacturer product list and in the dealer catalog. Products without an image keep the letter or placeholder fallback.
@@ -146,6 +147,7 @@ Dealer IDs are authorization context, not secrets. The API still checks that the
 - `GET /api/orders`, `POST /api/orders`, `GET /api/orders/:id`, `GET /api/orders/last-delivery`, `POST /api/orders/:id/cancel` — dealer orders
 - `GET /api/admin/orders`, `GET /api/admin/orders/:id`, `POST /api/admin/orders/:id/status` — manufacturer order management
 - `GET /api/admin/products`, `POST /api/admin/products`
+- `POST /api/admin/products/import` — validate (`dryRun: true`) or apply a JSON or CSV product import
 - `GET /api/admin/products/:id`, `PUT /api/admin/products/:id`
 - `POST /api/admin/products/:id/image`, `DELETE /api/admin/products/:id/image`
 - `POST /api/admin/products/:id/archive`, `POST /api/admin/products/:id/unarchive`

@@ -23,6 +23,16 @@ import {
   productWriteData,
   toAdminProduct,
 } from './product.js'
+import {
+  importSku,
+  importSummary,
+  parseProductImport,
+  planProductImport,
+  ProductImportError,
+  productImportRequest,
+  productImportSelect,
+  type ImportRow,
+} from './product-import.js'
 
 const app = Fastify({ logger: true, bodyLimit: 2_000_000 })
 const prisma = new PrismaClient()
@@ -494,6 +504,68 @@ app.post('/api/admin/products', { preHandler: manufacturerOnly }, async (request
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       return reply.code(409).send({ error: 'A product with this SKU already exists' })
+    }
+    throw error
+  }
+})
+
+app.post('/api/admin/products/import', { preHandler: manufacturerOnly, bodyLimit: 6_000_000 }, async (request, reply) => {
+  const parsed = productImportRequest.safeParse(request.body)
+  if (!parsed.success) return reply.code(400).send({ error: 'Choose a JSON or CSV file of up to 2 MB' })
+
+  let rows: ImportRow[]
+  try {
+    rows = parseProductImport(parsed.data.format, parsed.data.content)
+  } catch (error) {
+    if (error instanceof ProductImportError) return reply.code(400).send({ error: error.message })
+    throw error
+  }
+
+  const tenant = tenantId(request)
+  const skus = [...new Set(rows.map(importSku).filter((sku) => sku && sku.length <= 80 && !sku.includes('\u0000')))]
+  const loadExisting = (client: Prisma.TransactionClient) => client.product.findMany({
+    where: { tenantId: tenant, sku: { in: skus } },
+    select: productImportSelect,
+  })
+
+  if (parsed.data.dryRun) return importSummary(planProductImport(rows, await loadExisting(prisma)), false)
+
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const plan = planProductImport(rows, await loadExisting(tx))
+      if (plan.errors.length > 0) return importSummary(plan, false)
+
+      const actor = actorSub(request)
+      const audits: Prisma.AuditEventCreateManyInput[] = []
+      const audit = (action: string, entityId: string) => {
+        audits.push({ tenantId: tenant, actorSub: actor, action, entityType: 'product', entityId })
+      }
+
+      // Keep the file's row order when the list is sorted by most recent change.
+      const importedAt = Date.now()
+      for (const [index, change] of plan.changes.entries()) {
+        const data = { ...productWriteData(change.input), active: change.active, updatedAt: new Date(importedAt + plan.changes.length - index) }
+        if (change.kind === 'create') {
+          const created = await tx.product.create({ data: { tenantId: tenant, ...data }, select: { id: true } })
+          audit('product.created', created.id)
+        } else {
+          await tx.product.update({
+            where: { tenantId_id: { tenantId: tenant, id: change.id } },
+            data,
+            select: { id: true },
+          })
+          audit('product.updated', change.id)
+          if (change.active !== change.previousActive) {
+            audit(change.active ? 'product.unarchived' : 'product.archived', change.id)
+          }
+        }
+      }
+      if (audits.length > 0) await tx.auditEvent.createMany({ data: audits })
+      return importSummary(plan, true)
+    }, { timeout: 30_000 })
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === 'P2002' || error.code === 'P2025')) {
+      return reply.code(409).send({ error: 'Products changed during the import. Try again.' })
     }
     throw error
   }

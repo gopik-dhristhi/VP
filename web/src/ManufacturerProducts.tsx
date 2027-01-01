@@ -10,6 +10,7 @@ import {
   type Product,
   type ProductDraft,
 } from './api'
+import { ProductExportMenu, ProductImportDrawer } from './ProductImportExport'
 import { FieldLabel, RequiredLegend } from './RequiredMark'
 import { Drawer, EmptyState, Icon, LoadingState, PageHeader, Price, ProductThumb, SearchBox, Segmented, StatusPill } from './ui'
 
@@ -62,6 +63,7 @@ export function ManufacturerProductPanel({
   token,
   runAction,
   onChanged,
+  onImported,
   onOpen,
 }: {
   alerts: ReactNode
@@ -74,9 +76,11 @@ export function ManufacturerProductPanel({
   token: string
   runAction: (action: () => Promise<void>) => Promise<void>
   onChanged: (message: string) => Promise<void>
+  onImported: (message: string) => Promise<void>
   onOpen: (productId: string) => void
 }) {
   const [filter, setFilter] = useState<ProductFilter>('active')
+  const [importing, setImporting] = useState(false)
   const [draft, setDraft] = useState<ProductDraft>(emptyProductDraft)
   const [imageFile, setImageFile] = useState<File | null>(null)
   const [formError, setFormError] = useState('')
@@ -92,7 +96,7 @@ export function ManufacturerProductPanel({
       if (!matchesFilter) return false
       if (!normalized) return true
       return `${product.name} ${product.sku} ${product.description} ${product.category} ${product.shortSummary}`.toLowerCase().includes(normalized)
-    })
+    }).sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))
   }, [filter, products, query])
 
   const productCreateReady = productDraftReady(draft)
@@ -139,9 +143,15 @@ export function ManufacturerProductPanel({
       <PageHeader
         title="Products"
         description="Manage the products and prices your dealers see."
-        actions={<button className="button primary" type="button" onClick={openCreate}><Icon name="plus" size={16} />Add product</button>}
+        actions={(
+          <>
+            <ProductExportMenu products={products} />
+            <button className="button quiet" type="button" onClick={() => setImporting(true)}><Icon name="upload" size={16} />Import</button>
+            <button className="button primary" type="button" onClick={openCreate}><Icon name="plus" size={16} />Add product</button>
+          </>
+        )}
       />
-      {!creating && alerts}
+      {!creating && !importing && alerts}
       <div className="toolbar">
         <Segmented
           label="Product status"
@@ -236,6 +246,16 @@ export function ManufacturerProductPanel({
           onSubmit={createProduct}
         />
       </Drawer>
+
+      <ProductImportDrawer
+        open={importing}
+        busy={busy}
+        error={error}
+        token={token}
+        runAction={runAction}
+        onClose={() => setImporting(false)}
+        onImported={onImported}
+      />
     </>
   )
 }
