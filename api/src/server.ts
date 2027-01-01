@@ -17,12 +17,17 @@ import {
 } from './profile.js'
 import {
   PRODUCT_IMAGE_MAX_BYTES,
-  computeFinalPrice,
   productInput,
   productListSelect,
   productWriteData,
   toAdminProduct,
 } from './product.js'
+import {
+  dealerPriceInput,
+  discountInput,
+  discountWriteData,
+  resolveDealerPricing,
+} from './pricing.js'
 import {
   importSku,
   importSummary,
@@ -347,7 +352,7 @@ app.get('/api/catalog', { preHandler: requireRole('dealer') }, async (request, r
   if (!principal?.dealerId) throw new Error('Dealer identity is missing')
   const dealer = await prisma.dealer.findUnique({
     where: { tenantId_id: { tenantId: principal.tenantId, id: principal.dealerId } },
-    select: { active: true },
+    select: { active: true, discountType: true, discountValue: true },
   })
   if (!dealer?.active) return reply.code(403).send({ error: 'Dealer account is inactive or not configured' })
   const dealerPrincipal = {
@@ -357,31 +362,51 @@ app.get('/api/catalog', { preHandler: requireRole('dealer') }, async (request, r
     dealerId: principal.dealerId,
   }
 
-  const assignments = await prisma.productAssignment.findMany({
-    where: dealerCatalogScope(dealerPrincipal),
-    include: { product: true },
-    orderBy: { product: { name: 'asc' } },
-  })
+  const [assignments, dealerPrices] = await Promise.all([
+    prisma.productAssignment.findMany({
+      where: dealerCatalogScope(dealerPrincipal),
+      include: { product: true },
+      orderBy: { product: { name: 'asc' } },
+    }),
+    prisma.dealerProductPrice.findMany({
+      where: { tenantId: principal.tenantId, dealerId: principal.dealerId },
+      select: { productId: true, price: true },
+    }),
+  ])
+  const dealerPriceByProduct = new Map(dealerPrices.map((row) => [row.productId, row.price]))
 
-  return assignments.map(({ product }) => ({
-    id: product.id,
-    sku: product.sku,
-    name: product.name,
-    description: product.description,
-    unit: product.unit,
-    minOrderQty: product.minOrderQty,
-    gstPercent: product.gstPercent.toFixed(2),
-    price: product.price.toFixed(2),
-    currency: product.currency,
-    discountType: product.discountType,
-    discountValue: product.discountValue.toFixed(2),
-    finalPrice: computeFinalPrice(product.price, product.discountType, product.discountValue),
-    imageDataUrl: toPictureDataUrl(product.image, product.imageMime),
-  }))
+  return assignments.map(({ product }) => {
+    const pricing = resolveDealerPricing({
+      catalogPrice: product.price,
+      productDiscountType: product.discountType,
+      productDiscountValue: product.discountValue,
+      dealerPrice: dealerPriceByProduct.get(product.id) ?? null,
+      dealerDiscountType: dealer.discountType,
+      dealerDiscountValue: dealer.discountValue,
+    })
+    return {
+      id: product.id,
+      sku: product.sku,
+      name: product.name,
+      description: product.description,
+      unit: product.unit,
+      minOrderQty: product.minOrderQty,
+      gstPercent: product.gstPercent.toFixed(2),
+      price: pricing.listPrice.toFixed(2),
+      currency: product.currency,
+      discountType: pricing.discountType,
+      discountValue: pricing.discountValue.toFixed(2),
+      dealerDiscountType: pricing.dealerDiscountType,
+      dealerDiscountValue: pricing.dealerDiscountValue.toFixed(2),
+      finalPrice: pricing.finalPrice,
+      imageDataUrl: toPictureDataUrl(product.image, product.imageMime),
+    }
+  })
 })
 
 const productIdParams = z.object({ id: z.string().min(1) })
 const dealerIdParams = z.object({ id: z.string().min(1) })
+const dealerProductParams = z.object({ id: z.string().min(1), productId: z.string().min(1) })
 const dealerSelect = { id: true, code: true, name: true, active: true } as const
 
 async function setDealerActive(
@@ -731,6 +756,8 @@ app.get('/api/admin/dealers/:id', { preHandler: manufacturerOnly }, async (reque
     where: { tenantId_id: { tenantId: tenantId(request), id: params.data.id } },
     select: {
       ...dealerSelect,
+      discountType: true,
+      discountValue: true,
       createdAt: true,
       assignments: {
         orderBy: { product: { name: 'asc' } },
@@ -756,27 +783,167 @@ app.get('/api/admin/dealers/:id', { preHandler: manufacturerOnly }, async (reque
     },
   })
   if (!dealer) return reply.code(404).send({ error: 'Dealer not found' })
+  const dealerPrices = await prisma.dealerProductPrice.findMany({
+    where: { tenantId: tenantId(request), dealerId: dealer.id },
+    select: { productId: true, price: true },
+  })
+  const dealerPriceByProduct = new Map(dealerPrices.map((row) => [row.productId, row.price]))
   return {
     id: dealer.id,
     code: dealer.code,
     name: dealer.name,
     active: dealer.active,
+    discountType: dealer.discountType,
+    discountValue: dealer.discountValue.toFixed(2),
     createdAt: dealer.createdAt.toISOString(),
-    assignedProducts: dealer.assignments.map(({ assignedAt, product }) => ({
-      assignedAt: assignedAt.toISOString(),
-      id: product.id,
-      sku: product.sku,
-      name: product.name,
-      category: product.category,
-      price: product.price.toFixed(2),
-      currency: product.currency,
-      discountType: product.discountType,
-      discountValue: product.discountValue.toFixed(2),
-      finalPrice: computeFinalPrice(product.price, product.discountType, product.discountValue),
-      imageDataUrl: toPictureDataUrl(product.image, product.imageMime),
-      active: product.active,
-    })),
+    assignedProducts: dealer.assignments.map(({ assignedAt, product }) => {
+      const dealerPrice = dealerPriceByProduct.get(product.id) ?? null
+      const pricing = resolveDealerPricing({
+        catalogPrice: product.price,
+        productDiscountType: product.discountType,
+        productDiscountValue: product.discountValue,
+        dealerPrice,
+        dealerDiscountType: dealer.discountType,
+        dealerDiscountValue: dealer.discountValue,
+      })
+      return {
+        assignedAt: assignedAt.toISOString(),
+        id: product.id,
+        sku: product.sku,
+        name: product.name,
+        category: product.category,
+        catalogPrice: product.price.toFixed(2),
+        dealerPrice: dealerPrice?.toFixed(2) ?? null,
+        price: pricing.listPrice.toFixed(2),
+        currency: product.currency,
+        discountType: pricing.discountType,
+        discountValue: pricing.discountValue.toFixed(2),
+        dealerDiscountType: pricing.dealerDiscountType,
+        dealerDiscountValue: pricing.dealerDiscountValue.toFixed(2),
+        finalPrice: pricing.finalPrice,
+        imageDataUrl: toPictureDataUrl(product.image, product.imageMime),
+        active: product.active,
+      }
+    }),
   }
+})
+
+app.put('/api/admin/dealers/:id/discount', { preHandler: manufacturerOnly }, async (request, reply) => {
+  const params = dealerIdParams.safeParse(request.params)
+  if (!params.success) return reply.code(400).send({ error: 'Invalid dealer identifier' })
+  const parsed = discountInput.safeParse(request.body)
+  if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? 'Invalid dealer discount' })
+  const tenant = tenantId(request)
+  const existing = await prisma.dealer.findUnique({
+    where: { tenantId_id: { tenantId: tenant, id: params.data.id } },
+    select: { id: true },
+  })
+  if (!existing) return reply.code(404).send({ error: 'Dealer not found' })
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const dealer = await tx.dealer.update({
+      where: { tenantId_id: { tenantId: tenant, id: existing.id } },
+      data: discountWriteData(parsed.data),
+      select: { id: true, discountType: true, discountValue: true },
+    })
+    await tx.auditEvent.create({
+      data: {
+        tenantId: tenant,
+        actorSub: actorSub(request),
+        action: 'dealer.discount_updated',
+        entityType: 'dealer',
+        entityId: dealer.id,
+      },
+    })
+    return dealer
+  })
+
+  return {
+    id: updated.id,
+    discountType: updated.discountType,
+    discountValue: updated.discountValue.toFixed(2),
+  }
+})
+
+app.put('/api/admin/dealers/:id/products/:productId/price', { preHandler: manufacturerOnly }, async (request, reply) => {
+  const params = dealerProductParams.safeParse(request.params)
+  if (!params.success) return reply.code(400).send({ error: 'Invalid dealer or product identifier' })
+  const parsed = dealerPriceInput.safeParse(request.body)
+  if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? 'Invalid dealer price' })
+  const tenant = tenantId(request)
+  const assignment = await prisma.productAssignment.findUnique({
+    where: {
+      tenantId_dealerId_productId: {
+        tenantId: tenant,
+        dealerId: params.data.id,
+        productId: params.data.productId,
+      },
+    },
+    select: { productId: true },
+  })
+  if (!assignment) return reply.code(404).send({ error: 'Assigned product was not found for this dealer' })
+
+  const saved = await prisma.$transaction(async (tx) => {
+    const row = await tx.dealerProductPrice.upsert({
+      where: {
+        tenantId_dealerId_productId: {
+          tenantId: tenant,
+          dealerId: params.data.id,
+          productId: params.data.productId,
+        },
+      },
+      create: {
+        tenantId: tenant,
+        dealerId: params.data.id,
+        productId: params.data.productId,
+        price: new Prisma.Decimal(parsed.data.price),
+      },
+      update: { price: new Prisma.Decimal(parsed.data.price) },
+    })
+    await tx.auditEvent.create({
+      data: {
+        tenantId: tenant,
+        actorSub: actorSub(request),
+        action: 'dealer.price_updated',
+        entityType: 'dealer_product_price',
+        entityId: `${params.data.id}:${params.data.productId}`,
+      },
+    })
+    return row
+  })
+
+  return { productId: saved.productId, price: saved.price.toFixed(2) }
+})
+
+app.delete('/api/admin/dealers/:id/products/:productId/price', { preHandler: manufacturerOnly }, async (request, reply) => {
+  const params = dealerProductParams.safeParse(request.params)
+  if (!params.success) return reply.code(400).send({ error: 'Invalid dealer or product identifier' })
+  const tenant = tenantId(request)
+  const dealer = await prisma.dealer.findUnique({
+    where: { tenantId_id: { tenantId: tenant, id: params.data.id } },
+    select: { id: true },
+  })
+  if (!dealer) return reply.code(404).send({ error: 'Dealer not found' })
+
+  const removed = await prisma.$transaction(async (tx) => {
+    const result = await tx.dealerProductPrice.deleteMany({
+      where: { tenantId: tenant, dealerId: params.data.id, productId: params.data.productId },
+    })
+    if (result.count > 0) {
+      await tx.auditEvent.create({
+        data: {
+          tenantId: tenant,
+          actorSub: actorSub(request),
+          action: 'dealer.price_cleared',
+          entityType: 'dealer_product_price',
+          entityId: `${params.data.id}:${params.data.productId}`,
+        },
+      })
+    }
+    return result
+  })
+  if (removed.count === 0) return reply.code(404).send({ error: 'Dealer price was not found for this product' })
+  return reply.code(204).send()
 })
 
 app.post('/api/admin/dealers/:id/disable', { preHandler: manufacturerOnly }, async (request, reply) => {

@@ -9,14 +9,15 @@ A browser-based catalog MVP for manufacturers and their dealers.
 - The manufacturer workspace uses a sidebar for **Products**, **Dealers**, **Assignments**, and **Orders**. Use **Add product** or **Add dealer** to open the create form. The dealer workspace uses the same sidebar layout for **Products**, **Cart**, and **My Orders**.
 - A manufacturer can open a product, update its details, upload or change its image, set a percent or amount discount, and archive or unarchive it. Products are not deleted. The product list shows the most recently added or updated products first.
 - On **Products**, the manufacturer can **Export** the full catalog as JSON or CSV and **Import** either format. Imported rows are matched by SKU: existing products are updated and new SKUs are added. Fields left out of the file keep their current values. The file is checked before saving, and any invalid row stops the whole import. Images and dealer assignments are not changed by an import.
-- Product price is shared across dealers; only assigned products are returned to an enabled dealer. Archived products stay hidden from dealers. Disabled dealers cannot load the catalog.
-- Dealer catalog cards show the current manufacturer price. If a discount is set, the original price is shown struck through and the price after discount is shown beside it.
+- The product catalog price is the default. On a dealer’s detail page, the manufacturer can set a dealer-only price for each assigned product and an extra dealer discount. A dealer sees only its own prices. Other dealers cannot load those prices.
+- Assigned products are returned to an enabled dealer with that dealer’s list price. Product discount is applied first, then the dealer discount. Archived products stay hidden from dealers. Disabled dealers cannot load the catalog.
+- Dealer catalog cards show the dealer’s current list price. If a product or dealer discount is set, that list price is shown struck through and the price after both discounts is shown beside it.
 - Uploaded product images appear on the manufacturer product list and in the dealer catalog. Products without an image keep the letter or placeholder fallback.
 - Dealer accounts are provisioned in Keycloak by the operator after the manufacturer creates the dealer record.
 - Keycloak authenticates users; the API verifies access tokens and enforces roles, tenant ownership, and dealer assignments.
 - Signed-in users can update their own name, nickname, email, and profile picture from **My Profile**. Username cannot be changed. After login, the area under the Dealer Catalog name shows `Welcome` with the nickname when one is saved, otherwise the username.
 - The catalog supports light and dark mode. The theme switch is available on the sign-in page and in the sidebar, and the chosen theme is remembered in the browser.
-- Dealers can add assigned products to a cart and place an order. Checkout collects the ship-to name, contact person, phone numbers, email, shipping address, delivery instructions, GSTIN, and billing address, and saves them on the order. These fields are prefilled from the dealer's previous order. An optional purchase-order number, requested delivery date, and note can be added. Quantities respect each product's minimum order quantity. GST is added to the discounted price. The API recalculates prices and stores a snapshot of each item on the order. Dealers can track orders under **My Orders** and cancel an order while it is still submitted.
+- Dealers can add assigned products to a cart and place an order. Checkout collects the ship-to name, contact person, phone numbers, email, shipping address, delivery instructions, GSTIN, and billing address, and saves them on the order. These fields are prefilled from the dealer's previous order. An optional purchase-order number, requested delivery date, and note can be added. Quantities respect each product's minimum order quantity. Cart and checkout use the dealer’s list price, then the product discount, then the dealer discount. GST is added to that discounted price. The API recalculates prices and stores a snapshot of each item on the order. Dealers can track orders under **My Orders** and cancel an order while it is still submitted.
 - The manufacturer reviews orders on the **Orders** page in the sidebar, filters them by status, dealer, and date, and accepts or rejects them. Accepted orders move from Confirmed to Dispatched to Delivered. Each dealer's detail page also shows its order history.
 - The dealer portal is online-only. Quotations, mobile/offline access, variants, and configurable attributes are not implemented yet.
 
@@ -152,11 +153,13 @@ Dealer IDs are authorization context, not secrets. The API still checks that the
 - `POST /api/admin/products/:id/image`, `DELETE /api/admin/products/:id/image`
 - `POST /api/admin/products/:id/archive`, `POST /api/admin/products/:id/unarchive`
 - `GET /api/admin/dealers`, `POST /api/admin/dealers`, `GET /api/admin/dealers/:id`
+- `PUT /api/admin/dealers/:id/discount` — set or clear the dealer-level discount
+- `PUT /api/admin/dealers/:id/products/:productId/price`, `DELETE /api/admin/dealers/:id/products/:productId/price` — set or clear a dealer-only product price
 - `POST /api/admin/dealers/:id/disable`, `POST /api/admin/dealers/:id/enable`
 - `GET /api/admin/assignments`, `POST /api/admin/assignments`, `PUT /api/admin/assignments`
 - `DELETE /api/admin/assignments/:dealerId/:productId`
 
-Manufacturer product, dealer, assignment, order, and profile changes are recorded in the tenant-scoped audit table. After pulling schema changes, run `npm run db:push` so the new fields and order tables exist.
+Manufacturer product, dealer, assignment, dealer price, order, and profile changes are recorded in the tenant-scoped audit table. After pulling schema changes, run `npm run db:push` so the dealer discount, dealer price, and order snapshot fields exist.
 
 ## Before production
 

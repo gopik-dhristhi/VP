@@ -325,7 +325,7 @@ function OrderDetailView({
                     <span><span className="sku">{item.sku}</span>{item.hsnCode ? ` · HSN ${item.hsnCode}` : ''}</span>
                     <span>
                       {formatQuantity(item.quantity, item.unit)} × {formatPrice(item.unitPrice, order.currency)}
-                      {item.discountType !== 'NONE' && <> <s className="original-price">{formatPrice(item.listPrice, order.currency)}</s></>}
+                      {item.unitPrice !== item.listPrice && <> <s className="original-price">{formatPrice(item.listPrice, order.currency)}</s></>}
                       {` · GST ${Number(item.gstPercent)}% (${formatPrice(item.taxAmount, order.currency)})`}
                     </span>
                   </div>

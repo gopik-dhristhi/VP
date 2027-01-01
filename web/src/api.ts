@@ -30,6 +30,8 @@ export interface CatalogProduct {
   currency: string
   discountType: DiscountType
   discountValue: string
+  dealerDiscountType?: DiscountType
+  dealerDiscountValue?: string
   finalPrice: string
   imageDataUrl: string | null
 }
@@ -125,10 +127,14 @@ export interface DealerAssignedProduct {
   sku: string
   name: string
   category: string
+  catalogPrice: string
+  dealerPrice: string | null
   price: string
   currency: string
   discountType: DiscountType
   discountValue: string
+  dealerDiscountType: DiscountType
+  dealerDiscountValue: string
   finalPrice: string
   imageDataUrl: string | null
   active: boolean
@@ -152,6 +158,8 @@ export interface DealerDetails {
 }
 
 export interface DealerDetail extends Dealer {
+  discountType: DiscountType
+  discountValue: string
   createdAt: string
   assignedProducts: DealerAssignedProduct[]
 }
@@ -188,6 +196,8 @@ export interface OrderItem {
   listPrice: string
   discountType: DiscountType
   discountValue: string
+  dealerDiscountType: DiscountType
+  dealerDiscountValue: string
   unitPrice: string
   gstPercent: string
   lineSubtotal: string
@@ -237,10 +247,19 @@ export async function api<T>(
   return (await response.json()) as T
 }
 
-export function discountLabel(product: Pick<CatalogProduct, 'discountType' | 'discountValue' | 'currency'>): string {
-  if (product.discountType === 'PERCENT') return `${Number(product.discountValue)}% off`
-  if (product.discountType === 'AMOUNT') return `${formatPrice(product.discountValue, product.currency)} off`
-  return ''
+export function discountLabel(product: Pick<CatalogProduct, 'discountType' | 'discountValue' | 'dealerDiscountType' | 'dealerDiscountValue' | 'currency'>): string {
+  const labels: string[] = []
+  if (product.discountType === 'PERCENT') labels.push(`${Number(product.discountValue)}% off`)
+  if (product.discountType === 'AMOUNT') labels.push(`${formatPrice(product.discountValue, product.currency)} off`)
+  if (product.dealerDiscountType === 'PERCENT') labels.push(`Dealer ${Number(product.dealerDiscountValue)}% off`)
+  if (product.dealerDiscountType === 'AMOUNT' && product.dealerDiscountValue) {
+    labels.push(`Dealer ${formatPrice(product.dealerDiscountValue, product.currency)} off`)
+  }
+  return labels.join(' · ')
+}
+
+export function hasPriceDiscount(product: Pick<CatalogProduct, 'price' | 'finalPrice'>) {
+  return product.finalPrice !== product.price
 }
 
 export function formatPrice(price: string, currency: string): string {

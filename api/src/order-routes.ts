@@ -141,31 +141,44 @@ export function registerOrderRoutes(
 
         const account = await tx.dealer.findUnique({
           where: { tenantId_id: { tenantId, id: dealerId } },
-          select: { active: true },
+          select: { active: true, discountType: true, discountValue: true },
         })
         if (!account?.active) throw new OrderError(403, 'Dealer account is inactive or not configured')
 
-        const assignments = await tx.productAssignment.findMany({
-          where: { ...dealerCatalogScope(dealer), productId: { in: input.items.map((item) => item.productId) } },
-          select: {
-            product: {
-              select: {
-                id: true,
-                sku: true,
-                name: true,
-                unit: true,
-                hsnCode: true,
-                minOrderQty: true,
-                gstPercent: true,
-                price: true,
-                currency: true,
-                discountType: true,
-                discountValue: true,
+        const productIds = input.items.map((item) => item.productId)
+        const [assignments, dealerPrices] = await Promise.all([
+          tx.productAssignment.findMany({
+            where: { ...dealerCatalogScope(dealer), productId: { in: productIds } },
+            select: {
+              product: {
+                select: {
+                  id: true,
+                  sku: true,
+                  name: true,
+                  unit: true,
+                  hsnCode: true,
+                  minOrderQty: true,
+                  gstPercent: true,
+                  price: true,
+                  currency: true,
+                  discountType: true,
+                  discountValue: true,
+                },
               },
             },
-          },
-        })
-        const priced = priceOrder(input.items, assignments.map(({ product }) => product))
+          }),
+          tx.dealerProductPrice.findMany({
+            where: { tenantId, dealerId, productId: { in: productIds } },
+            select: { productId: true, price: true },
+          }),
+        ])
+        const dealerPriceByProduct = new Map(dealerPrices.map((row) => [row.productId, row.price]))
+        const priced = priceOrder(input.items, assignments.map(({ product }) => ({
+          ...product,
+          price: dealerPriceByProduct.get(product.id) ?? product.price,
+          dealerDiscountType: account.discountType,
+          dealerDiscountValue: account.discountValue,
+        })))
         if (!priced.ok) throw new OrderError(409, priced.error)
         if (!priced.total.equals(new Prisma.Decimal(input.expectedTotal))) {
           throw new OrderError(409, 'Prices have changed. Review the updated total and place the order again.')

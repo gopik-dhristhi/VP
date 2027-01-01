@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import type { User } from 'oidc-client-ts'
-import { api, discountLabel, formatPrice, type AccountProfile, type Assignment, type CatalogProduct, type Dealer, type DealerDetail, type Principal, type Product } from './api'
+import { api, discountLabel, formatPrice, hasPriceDiscount, type AccountProfile, type Assignment, type CatalogProduct, type Dealer, type DealerDetail, type Principal, type Product } from './api'
 import { authManager } from './auth'
 import { CartPanel, ProductOrderControls } from './DealerCart'
 import { MAX_ORDER_LINES, readCart, summarizeCart, writeCart, type Cart, type CartSummary } from './cart'
 import { OrdersPanel } from './Orders'
 import { useOrders } from './useOrders'
 import { ManufacturerProductPanel, ProductDetailWorkspace } from './ManufacturerProducts'
+import { DealerDiscountForm, DealerProductPriceEditor } from './DealerPricing'
 import { FieldLabel, RequiredLegend } from './RequiredMark'
 import { applyTheme, getPreferredTheme, persistTheme, type Theme } from './theme'
 import { BrandMark, Drawer, EmptyState, Icon, LoadingState, PageHeader, Price, ProductThumb, SearchBox, Segmented, StatusPill, type IconName } from './ui'
@@ -983,7 +984,7 @@ function DealerWorkspace({
   }
 
   const heading = {
-    products: ['Your catalog', `${products.length} product${products.length === 1 ? '' : 's'} assigned to your account. Prices are set by your manufacturer.`],
+    products: ['Your catalog', `${products.length} product${products.length === 1 ? '' : 's'} assigned to your account. Prices and discounts are set by your manufacturer for your dealer account.`],
     cart: ['Your cart', 'Review quantities and delivery details before placing your order.'],
     orders: ['My orders', 'Track the orders you have placed with your manufacturer.'],
   }[section]
@@ -1041,6 +1042,7 @@ function DealerWorkspace({
         <div className={`dealer-products dealer-products-${layout}`}>
           {visibleProducts.map((product) => {
             const discount = discountLabel(product)
+            const discounted = hasPriceDiscount(product)
             return (
               <article className="dealer-product-card" key={product.id}>
                 <div className={`catalog-placeholder${product.imageDataUrl ? ' has-image' : ''}`}>
@@ -1053,7 +1055,7 @@ function DealerWorkspace({
                   <p>{product.description || 'Product details are available from your manufacturer.'}</p>
                   <div className="dealer-price-row">
                     <strong>{formatPrice(product.finalPrice, product.currency)}</strong>
-                    {discount && <s className="original-price">{formatPrice(product.price, product.currency)}</s>}
+                    {discounted && <s className="original-price">{formatPrice(product.price, product.currency)}</s>}
                     {discount && layout === 'list' && <span className="discount-pill">{discount}</span>}
                   </div>
                   <ProductOrderControls
@@ -1338,7 +1340,7 @@ function DealerDetailWorkspace({
         title={dealer.name}
         back={back}
         badge={<StatusPill active={dealer.active} inactiveLabel="Disabled" />}
-        description={dealer.active ? 'Review dealer details and assigned products.' : 'This dealer is disabled and cannot view the catalog.'}
+        description={dealer.active ? 'Review dealer details, dealer-only prices, and assigned products.' : 'This dealer is disabled and cannot view the catalog.'}
         actions={dealer.active ? (
           <button className="button danger-quiet" type="button" disabled={busy} onClick={() => setEnabled(false)}>Disable dealer</button>
         ) : (
@@ -1359,16 +1361,31 @@ function DealerDetailWorkspace({
       </dl>
 
       <section className="detail-section">
+        <DealerDiscountForm
+          key={`${dealer.discountType}:${dealer.discountValue}`}
+          dealer={dealer}
+          busy={busy}
+          token={token}
+          runAction={runAction}
+          onSaved={(nextDealer, message) => {
+            setDealer(nextDealer)
+            onChanged(message)
+          }}
+        />
+      </section>
+
+      <section className="detail-section">
         <div className="list-title">
           <h2>Assigned products</h2>
           <span className="count-badge">{dealer.assignedProducts.length}</span>
         </div>
+        <p className="muted">Set a dealer price for this dealer only. Product and dealer discounts are applied on top of that price in the catalog and cart.</p>
         {dealer.assignedProducts.length === 0 ? (
           <EmptyState icon="assignments" title="No products assigned" detail="Assign products from Assignments to give this dealer catalog access." />
         ) : (
           <div className="card list-card">
             {dealer.assignedProducts.map((product) => (
-              <article className="assignment-row" key={product.id}>
+              <article className="assignment-row dealer-priced-row" key={product.id}>
                 <ProductThumb name={product.name} imageDataUrl={product.imageDataUrl} />
                 <div className="product-info">
                   <strong>{product.name}</strong>
@@ -1377,6 +1394,18 @@ function DealerDetailWorkspace({
                 </div>
                 {!product.active && <StatusPill active={false} inactiveLabel="Archived" />}
                 <Price product={product} />
+                <DealerProductPriceEditor
+                  key={`${product.id}:${product.dealerPrice ?? 'catalog'}:${product.catalogPrice}`}
+                  dealerId={dealer.id}
+                  product={product}
+                  busy={busy}
+                  token={token}
+                  runAction={runAction}
+                  onSaved={(nextDealer, message) => {
+                    setDealer(nextDealer)
+                    onChanged(message)
+                  }}
+                />
               </article>
             ))}
           </div>

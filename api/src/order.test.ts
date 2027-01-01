@@ -16,6 +16,8 @@ const pump: OrderProduct = {
   currency: 'INR',
   discountType: 'PERCENT',
   discountValue: new Prisma.Decimal('10'),
+  dealerDiscountType: 'NONE',
+  dealerDiscountValue: new Prisma.Decimal('0'),
 }
 
 const validOrder = {
@@ -40,6 +42,25 @@ test('priceOrder applies discount and adds GST on the discounted price', () => {
   assert.equal(priced.taxTotal.toFixed(2), '324.00')
   assert.equal(priced.total.toFixed(2), '2124.00')
   assert.equal(priced.lines[0]?.unitPrice.toFixed(2), '900.00')
+})
+
+test('priceOrder stacks product and dealer discounts on the dealer list price', () => {
+  const priced = priceOrder(
+    [{ productId: 'p1', quantity: 2 }],
+    [{
+      ...pump,
+      price: new Prisma.Decimal('998.00'),
+      dealerDiscountType: 'PERCENT',
+      dealerDiscountValue: new Prisma.Decimal('5'),
+    }],
+  )
+  assert.ok(priced.ok)
+  assert.equal(priced.lines[0]?.listPrice.toFixed(2), '998.00')
+  assert.equal(priced.lines[0]?.unitPrice.toFixed(2), '853.29')
+  assert.equal(priced.subtotal.toFixed(2), '1996.00')
+  assert.equal(priced.discountTotal.toFixed(2), '289.42')
+  assert.equal(priced.taxTotal.toFixed(2), '307.18')
+  assert.equal(priced.total.toFixed(2), '2013.76')
 })
 
 test('priceOrder rounds GST half up to the nearest paisa', () => {

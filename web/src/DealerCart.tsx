@@ -229,7 +229,7 @@ export function CartPanel({
             </article>
           ))}
           {!summary.mixedCurrency && <OrderTotals {...summary} />}
-          <p className="muted cart-tax-note">GST is added to the catalog price. Your manufacturer confirms the order after you place it.</p>
+          <p className="muted cart-tax-note">GST is added after product and dealer discounts. Your manufacturer confirms the order after you place it.</p>
         </div>
 
         <form className="card order-card checkout-form" onSubmit={(event) => void placeOrder(event)}>
